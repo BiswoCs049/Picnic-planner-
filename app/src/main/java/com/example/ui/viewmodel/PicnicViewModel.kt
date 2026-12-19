@@ -1,0 +1,518 @@
+package com.example.ui.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.model.ActivityLog
+import com.example.data.model.AdminAccount
+import com.example.data.model.AdminRole
+import com.example.data.model.AdminSession
+import com.example.data.model.DashboardSummary
+import com.example.data.model.Expense
+import com.example.data.model.ExpenseCategory
+import com.example.data.model.Participant
+import com.example.data.model.ParticipantSummary
+import com.example.data.model.Payment
+import com.example.data.model.PaymentMethod
+import com.example.data.model.PaymentStatus
+import com.example.data.model.PicnicParticipant
+import com.example.data.model.PicnicPlan
+import com.example.data.model.PicnicStatus
+import com.example.data.model.PlanFinancialSummary
+import com.example.data.model.SharedAuthSettings
+import com.example.data.remote.AdminAuthRepository
+import com.example.data.remote.BulkParticipantEntry
+import com.example.data.remote.PicnicRepository
+import com.example.data.remote.SampleDataSeeder
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlin.math.max
+
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}
+
+data class WorkspaceDataState(
+    val settings: SharedAuthSettings? = null,
+    val plans: List<PicnicPlan> = emptyList(),
+    val participants: List<Participant> = emptyList(),
+    val registrations: List<PicnicParticipant> = emptyList(),
+    val payments: List<Payment> = emptyList(),
+    val expenses: List<Expense> = emptyList(),
+    val admins: List<AdminAccount> = emptyList(),
+    val logs: List<ActivityLog> = emptyList(),
+    val participantSummaries: List<ParticipantSummary> = emptyList(),
+    val planSummaries: List<PlanFinancialSummary> = emptyList(),
+    val dashboard: DashboardSummary = DashboardSummary()
+)
+
+class PicnicViewModel(
+    private val db: FirebaseFirestore,
+    private val picnicRepo: PicnicRepository,
+    private val adminAuthRepo: AdminAuthRepository,
+    val currentAdmin: AdminSession
+) : ViewModel() {
+
+    private val _busy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    private val _feedback = MutableStateFlow<String?>(null)
+    val feedback: StateFlow<String?> = _feedback.asStateFlow()
+
+    private val _errorBanner = MutableStateFlow<String?>(null)
+    val errorBanner: StateFlow<String?> = _errorBanner.asStateFlow()
+
+    private val _latestReceipt = MutableStateFlow<Payment?>(null)
+    val latestReceipt: StateFlow<Payment?> = _latestReceipt.asStateFlow()
+
+    private val coreStreams: Flow<CorePart> = combine(
+        safeFlow(picnicRepo.observePicnicPlans()),
+        safeFlow(picnicRepo.observeParticipants()),
+        safeFlow(picnicRepo.observeRegistrations()),
+        safeFlow(picnicRepo.observePayments()),
+        safeFlow(picnicRepo.observeExpenses())
+    ) { plans, participants, registrations, payments, expenses ->
+        CorePart(plans, participants, registrations, payments, expenses)
+    }
+
+    private val adminStreams: Flow<AdminPart> = combine(
+        safeFlow(adminAuthRepo.observeSharedSettings()),
+        safeFlow(adminAuthRepo.observeAdminAccounts()),
+        safeFlow(picnicRepo.observeActivityLogs())
+    ) { settings, admins, logs ->
+        AdminPart(settings, admins, logs)
+    }
+
+    val workspaceState: StateFlow<UiState<WorkspaceDataState>> = combine(coreStreams, adminStreams) { core, admin ->
+        buildWorkspaceState(core, admin)
+    }
+        .map<WorkspaceDataState, UiState<WorkspaceDataState>> { UiState.Success(it) }
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            val rootError = firestoreError ?: error
+            Log.w(TAG, "Error observing workspace data", rootError)
+            emit(UiState.Error(rootError.localizedMessage ?: "Failed to load workspace data"))
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    private fun <T> safeFlow(flow: Flow<T>): Flow<T> = flow.catch { error ->
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        throw (firestoreError ?: error)
+    }
+
+    private fun buildWorkspaceState(core: CorePart, admin: AdminPart): WorkspaceDataState =
+        computeWorkspaceState(
+            settings = admin.settings,
+            plans = core.plans,
+            participants = core.participants,
+            registrations = core.registrations,
+            payments = core.payments,
+            expenses = core.expenses,
+            admins = admin.admins,
+            logs = admin.logs
+        )
+
+    fun clearMessages() {
+        _feedback.value = null
+        _errorBanner.value = null
+    }
+
+    fun dismissReceipt() {
+        _latestReceipt.value = null
+    }
+
+    fun showReceipt(payment: Payment) {
+        _latestReceipt.value = payment
+    }
+
+    private fun runAction(successMessage: String? = null, block: suspend () -> Result<Any?>) {
+        viewModelScope.launch {
+            _busy.value = true
+            _errorBanner.value = null
+            val res = block()
+            _busy.value = false
+            res.onSuccess { value ->
+                if (successMessage != null) _feedback.value = successMessage
+                else if (value is String && value.isNotBlank()) _feedback.value = value
+            }.onFailure { err ->
+                _errorBanner.value = err.localizedMessage ?: "Operation failed."
+            }
+        }
+    }
+
+    // --- PICNIC PLAN ACTIONS ---
+
+    fun savePlan(plan: PicnicPlan) {
+        val msg = if (plan.id.isBlank()) "Picnic plan created." else "Picnic plan updated."
+        runAction(msg) { picnicRepo.savePicnicPlan(currentAdmin, plan) }
+    }
+
+    fun updatePlanStatus(plan: PicnicPlan, status: PicnicStatus) {
+        runAction("Plan marked as ${status.label}.") {
+            picnicRepo.updatePicnicPlanStatus(currentAdmin, plan, status)
+        }
+    }
+
+    fun deleteOrArchivePlan(plan: PicnicPlan) {
+        runAction { picnicRepo.deleteOrArchivePicnicPlan(currentAdmin, plan) }
+    }
+
+    // --- PARTICIPANT ACTIONS ---
+
+    fun addParticipant(
+        fullName: String,
+        phone: String,
+        address: String,
+        registrationDate: String,
+        notes: String,
+        enrollPlan: PicnicPlan?,
+        amountPayable: Double,
+        attendanceStatus: com.example.data.model.AttendanceStatus,
+        initialPaidAmount: Double,
+        paymentMethod: com.example.data.model.PaymentMethod,
+        paymentReference: String
+    ) {
+        runAction("Participant '$fullName' added.") {
+            picnicRepo.addParticipant(
+                admin = currentAdmin,
+                fullName = fullName,
+                phone = phone,
+                address = address,
+                registrationDate = registrationDate,
+                notes = notes,
+                enrollPlan = enrollPlan,
+                amountPayable = amountPayable,
+                attendanceStatus = attendanceStatus,
+                initialPaidAmount = initialPaidAmount,
+                paymentMethod = paymentMethod,
+                paymentReference = paymentReference
+            )
+        }
+    }
+
+    fun bulkAddParticipants(
+        entries: List<BulkParticipantEntry>,
+        registrationDate: String,
+        enrollPlan: PicnicPlan?,
+        perPersonPayable: Double
+    ) {
+        runAction {
+            picnicRepo.bulkAddParticipants(currentAdmin, entries, registrationDate, enrollPlan, perPersonPayable)
+                .map { count -> "Added $count participants." }
+        }
+    }
+
+    fun updateParticipant(participant: Participant) {
+        runAction("Participant updated.") {
+            picnicRepo.updateParticipant(currentAdmin, participant)
+        }
+    }
+
+    fun enrollInPlan(participant: Participant, plan: PicnicPlan, payable: Double, notes: String = "") {
+        runAction("Enrolled ${participant.fullName} in ${plan.name}.") {
+            picnicRepo.enrollParticipantInPlan(currentAdmin, participant, plan, payable, notes)
+        }
+    }
+
+    fun updateRegistrationPayable(registrationId: String, newPayable: Double) {
+        runAction("Registration fee updated.") {
+            picnicRepo.updateRegistrationPayable(currentAdmin, registrationId, newPayable)
+        }
+    }
+
+    fun deleteOrArchiveParticipant(participant: Participant) {
+        runAction { picnicRepo.deleteOrArchiveParticipant(currentAdmin, participant) }
+    }
+
+    // --- PAYMENT ACTIONS ---
+
+    fun recordPayment(
+        registration: PicnicParticipant,
+        amount: Double,
+        paymentDate: String,
+        method: PaymentMethod,
+        reference: String,
+        description: String,
+        overpaymentAuthorized: Boolean
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            _errorBanner.value = null
+            val res = picnicRepo.recordPayment(
+                admin = currentAdmin,
+                registration = registration,
+                amount = amount,
+                paymentDate = paymentDate,
+                method = method,
+                reference = reference,
+                description = description,
+                overpaymentAuthorized = overpaymentAuthorized
+            )
+            _busy.value = false
+            res.onSuccess { payment ->
+                _feedback.value = "Payment ${payment.transactionCode} recorded."
+                _latestReceipt.value = payment
+            }.onFailure { err ->
+                _errorBanner.value = err.localizedMessage ?: "Failed to record payment."
+            }
+        }
+    }
+
+    fun settleParticipantPayment(
+        registration: PicnicParticipant,
+        settledAmount: Double
+    ) {
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        runAction("Payment confirmed for ${registration.participantName}. Added to gross.") {
+            picnicRepo.recordPayment(
+                admin = currentAdmin,
+                registration = registration,
+                amount = settledAmount,
+                paymentDate = today,
+                method = PaymentMethod.CASH,
+                reference = "",
+                description = "Confirmed & settled from People",
+                overpaymentAuthorized = false
+            )
+        }
+    }
+
+    fun updatePayment(
+        existing: Payment,
+        newAmount: Double,
+        newDate: String,
+        newMethod: PaymentMethod,
+        newReference: String,
+        newDescription: String,
+        overpaymentAuthorized: Boolean
+    ) {
+        runAction("Payment updated & balance recalculated.") {
+            picnicRepo.updatePayment(
+                admin = currentAdmin,
+                existingPayment = existing,
+                newAmount = newAmount,
+                newDate = newDate,
+                newMethod = newMethod,
+                newReference = newReference,
+                newDescription = newDescription,
+                overpaymentAuthorized = overpaymentAuthorized
+            )
+        }
+    }
+
+    fun deletePayment(payment: Payment) {
+        runAction("Payment deleted & balance recalculated.") {
+            picnicRepo.deletePayment(currentAdmin, payment)
+        }
+    }
+
+    // --- EXPENSE ACTIONS ---
+
+    fun saveExpense(expense: Expense) {
+        val msg = if (expense.id.isBlank()) "Expense recorded." else "Expense updated."
+        runAction(msg) { picnicRepo.saveExpense(currentAdmin, expense) }
+    }
+
+    fun deleteExpense(expense: Expense) {
+        runAction("Expense deleted.") { picnicRepo.deleteExpense(currentAdmin, expense) }
+    }
+
+    // --- ADMIN & SETTINGS ACTIONS ---
+
+    fun createAdminAccount(
+        username: String,
+        displayName: String,
+        email: String,
+        role: AdminRole,
+        initialPassword: String
+    ) {
+        runAction("Admin account '$username' created.") {
+            adminAuthRepo.createAdminAccount(currentAdmin, username, displayName, email, role, initialPassword)
+        }
+    }
+
+    fun toggleAdminActive(target: AdminAccount, active: Boolean) {
+        runAction("Admin '${target.username}' ${if (active) "activated" else "deactivated"}.") {
+            adminAuthRepo.setAdminActiveStatus(currentAdmin, target, active)
+        }
+    }
+
+    fun deleteAdminAccount(target: AdminAccount) {
+        runAction("Admin '${target.username}' deleted.") {
+            adminAuthRepo.deleteAdminAccount(currentAdmin, target)
+        }
+    }
+
+    fun changeOwnPassword(currentPassword: String, newPassword: String) {
+        runAction("Your password has been updated.") {
+            adminAuthRepo.changeOwnPassword(currentAdmin, currentPassword, newPassword)
+        }
+    }
+
+    fun updateWorkspaceSettings(workspaceName: String, currencySymbol: String, newSharedKey: String?) {
+        runAction("Workspace settings saved.") {
+            adminAuthRepo.updateSharedSettings(currentAdmin, workspaceName, currencySymbol, newSharedKey)
+        }
+    }
+
+    fun seedSampleData() {
+        runAction("Sample picnic data loaded into database.") {
+            SampleDataSeeder.seedDevelopmentData(db, currentAdmin)
+        }
+    }
+
+    suspend fun logSignOut() {
+        adminAuthRepo.logSignOut(currentAdmin)
+    }
+
+    private data class CorePart(
+        val plans: List<PicnicPlan>,
+        val participants: List<Participant>,
+        val registrations: List<PicnicParticipant>,
+        val payments: List<Payment>,
+        val expenses: List<Expense>
+    )
+
+    private data class AdminPart(
+        val settings: SharedAuthSettings?,
+        val admins: List<AdminAccount>,
+        val logs: List<ActivityLog>
+    )
+
+    private companion object {
+        const val TAG = "PicnicVM"
+        const val STOP_TIMEOUT_MILLIS = 5000L
+    }
+}
+
+internal fun computeWorkspaceState(
+    settings: SharedAuthSettings?,
+    plans: List<PicnicPlan>,
+    participants: List<Participant>,
+    registrations: List<PicnicParticipant>,
+    payments: List<Payment>,
+    expenses: List<Expense>,
+    admins: List<AdminAccount>,
+    logs: List<ActivityLog>
+): WorkspaceDataState {
+    val activeRegs = registrations.filter { it.active }
+    val validPayments = payments.filter { !it.voided }
+
+    val planSummaries = plans.map { plan ->
+        val planRegs = activeRegs.filter { it.picnicPlanId == plan.id }
+        val planPayments = validPayments.filter { it.picnicPlanId == plan.id }
+        val planExpenses = expenses.filter { it.picnicPlanId == plan.id }
+        val payable = planRegs.sumOf { it.amountPayable }
+        val collected = planPayments.sumOf { it.amount }
+        val pending = planRegs.sumOf { it.remainingBalance }
+        val expTotal = planExpenses.sumOf { it.amount }
+        PlanFinancialSummary(
+            plan = plan,
+            registrations = planRegs,
+            payments = planPayments,
+            expenses = planExpenses,
+            totalPayable = payable,
+            totalCollected = collected,
+            totalPending = pending,
+            totalExpenses = expTotal,
+            remainingFund = collected - expTotal
+        )
+    }
+
+    val participantSummaries = participants.map { person ->
+        val personRegs = registrations.filter { it.participantId == person.id && it.active }
+        val payable = personRegs.sumOf { it.amountPayable }
+        val paid = personRegs.sumOf { it.amountPaid }
+        val remaining = max(0.0, payable - paid)
+        val status = when {
+            personRegs.isEmpty() -> PaymentStatus.PENDING
+            remaining <= 0.009 -> PaymentStatus.PAID
+            paid > 0.009 -> PaymentStatus.PARTIAL
+            else -> PaymentStatus.PENDING
+        }
+        ParticipantSummary(
+            participant = person,
+            registrations = personRegs,
+            totalPayable = payable,
+            totalPaid = paid,
+            remainingBalance = remaining,
+            aggregateStatus = status
+        )
+    }
+
+    val totalPayable = activeRegs.sumOf { it.amountPayable }
+    val totalCollected = validPayments.sumOf { it.amount }
+    val totalPending = activeRegs.sumOf { it.remainingBalance }
+    val totalExpenses = expenses.sumOf { it.amount }
+    val remainingBalance = totalCollected - totalExpenses
+
+    val expenseByCategory = ExpenseCategory.entries.associateWith { cat ->
+        expenses.filter { it.categoryEnum == cat }.sumOf { it.amount }
+    }.filterValues { it > 0.0 }
+
+    val recentParticipants = participantSummaries
+        .sortedWith(
+            compareByDescending<ParticipantSummary> { it.participant.createdAt?.seconds ?: 0L }
+                .thenByDescending { it.participant.registrationDate }
+        )
+        .take(5)
+    val recentPayments = validPayments.take(5)
+    val upcomingPlans = planSummaries
+        .filter { it.plan.statusEnum == PicnicStatus.UPCOMING || it.plan.statusEnum == PicnicStatus.DRAFT }
+        .take(4)
+
+    val dashboard = DashboardSummary(
+        totalParticipants = participantSummaries.size,
+        totalPayable = totalPayable,
+        totalCollected = totalCollected,
+        totalPending = totalPending,
+        totalExpenses = totalExpenses,
+        remainingBalance = remainingBalance,
+        totalPlans = plans.size,
+        totalAdmins = admins.count { it.active },
+        paidCount = participantSummaries.count { it.registrations.isNotEmpty() && it.aggregateStatus == PaymentStatus.PAID },
+        partialCount = participantSummaries.count { it.aggregateStatus == PaymentStatus.PARTIAL },
+        pendingCount = participantSummaries.count { it.registrations.isEmpty() || it.aggregateStatus == PaymentStatus.PENDING },
+        expenseByCategory = expenseByCategory,
+        recentParticipants = recentParticipants,
+        recentPayments = recentPayments,
+        upcomingPlans = upcomingPlans
+    )
+
+    return WorkspaceDataState(
+        settings = settings,
+        plans = plans,
+        participants = participants,
+        registrations = registrations,
+        payments = payments,
+        expenses = expenses,
+        admins = admins,
+        logs = logs,
+        participantSummaries = participantSummaries,
+        planSummaries = planSummaries,
+        dashboard = dashboard
+    )
+}

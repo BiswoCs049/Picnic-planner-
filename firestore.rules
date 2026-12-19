@@ -1,0 +1,462 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAccountKey(key) {
+      return key is string && key.size() >= 3 && key.size() <= 40 && key.matches('^[a-z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isSuperAdmin() {
+      return isAdmin() && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'SUPER_ADMIN';
+    }
+
+    function isMasterSuperAdminEmail() {
+      return isSignedIn() &&
+             request.auth.token.email is string &&
+             request.auth.token.email.lower() == 'biswoprakash337@gmail.com';
+    }
+
+    function isMainSuperAdmin() {
+      return isMasterSuperAdminEmail() ||
+             (isSuperAdmin() &&
+              exists(/databases/$(database)/documents/settings/shared_auth) &&
+              get(/databases/$(database)/documents/settings/shared_auth).data.superAdminUid == request.auth.uid);
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidSharedAuth(data) {
+      return data.workspaceName is string && data.workspaceName.size() >= 2 && data.workspaceName.size() <= 80 &&
+             data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 5 &&
+             data.sharedKeyHash is string && data.sharedKeyHash.size() >= 16 && data.sharedKeyHash.size() <= 200 &&
+             data.sharedKeySalt is string && data.sharedKeySalt.size() >= 8 && data.sharedKeySalt.size() <= 100 &&
+             data.superAdminUid is string && data.superAdminUid.size() >= 1 && data.superAdminUid.size() <= 128 &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminAccount(data) {
+      return isValidAccountKey(data.accountKey) &&
+             data.username is string && data.username.size() >= 3 && data.username.size() <= 40 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() <= 150 &&
+             data.role in ['SUPER_ADMIN', 'ADMIN'] &&
+             data.passwordHash is string && data.passwordHash.size() >= 16 && data.passwordHash.size() <= 200 &&
+             data.passwordSalt is string && data.passwordSalt.size() >= 8 && data.passwordSalt.size() <= 100 &&
+             data.active is bool &&
+             data.linkedUid is string && data.linkedUid.size() <= 128 &&
+             data.createdByUsername is string && data.createdByUsername.size() >= 1 && data.createdByUsername.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminSession(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             isValidAccountKey(data.accountKey) &&
+             data.username is string && data.username.size() >= 3 && data.username.size() <= 40 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() <= 150 &&
+             data.role in ['SUPER_ADMIN', 'ADMIN'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPicnicPlan(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+             data.destination is string && data.destination.size() >= 2 && data.destination.size() <= 120 &&
+             data.picnicDate is string && data.picnicDate.size() >= 8 && data.picnicDate.size() <= 20 &&
+             data.startTime is string && data.startTime.size() <= 30 &&
+             data.returnTime is string && data.returnTime.size() <= 30 &&
+             data.startingLocation is string && data.startingLocation.size() <= 120 &&
+             data.transportationDetails is string && data.transportationDetails.size() <= 300 &&
+             data.estimatedBudget is number && data.estimatedBudget >= 0 &&
+             data.perPersonContribution is number && data.perPersonContribution >= 0 &&
+             data.foodMenu is string && data.foodMenu.size() <= 500 &&
+             data.activities is string && data.activities.size() <= 500 &&
+             data.specialInstructions is string && data.specialInstructions.size() <= 500 &&
+             data.description is string && data.description.size() <= 1000 &&
+             data.status in ['DRAFT', 'UPCOMING', 'COMPLETED', 'CANCELLED'] &&
+             data.archived is bool &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             data.createdByUsername is string && data.createdByUsername.size() >= 1 && data.createdByUsername.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidParticipant(data) {
+      return data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+             data.phone is string && data.phone.size() <= 30 &&
+             data.address is string && data.address.size() <= 200 &&
+             data.registrationDate is string && data.registrationDate.size() >= 8 && data.registrationDate.size() <= 20 &&
+             data.notes is string && data.notes.size() <= 500 &&
+             (!('attendanceStatus' in data) || data.attendanceStatus in ['CONFIRMED', 'DENIED', 'MAYBE']) &&
+             data.archived is bool &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             data.createdByUsername is string && data.createdByUsername.size() >= 1 && data.createdByUsername.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPicnicParticipant(data) {
+      return isValidId(data.picnicPlanId) &&
+             data.picnicPlanName is string && data.picnicPlanName.size() >= 1 && data.picnicPlanName.size() <= 100 &&
+             isValidId(data.participantId) &&
+             data.participantName is string && data.participantName.size() >= 1 && data.participantName.size() <= 100 &&
+             data.registrationDate is string && data.registrationDate.size() >= 8 && data.registrationDate.size() <= 20 &&
+             data.amountPayable is number && data.amountPayable >= 0 &&
+             data.amountPaid is number && data.amountPaid >= 0 &&
+             data.remainingBalance is number && data.remainingBalance >= 0 &&
+             data.paymentStatus in ['PAID', 'PARTIAL', 'PENDING'] &&
+             (!('attendanceStatus' in data) || data.attendanceStatus in ['CONFIRMED', 'DENIED', 'MAYBE']) &&
+             data.notes is string && data.notes.size() <= 500 &&
+             data.active is bool &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPayment(data) {
+      return data.transactionCode is string && data.transactionCode.size() >= 3 && data.transactionCode.size() <= 40 &&
+             isValidId(data.picnicPlanId) &&
+             data.picnicPlanName is string && data.picnicPlanName.size() >= 1 && data.picnicPlanName.size() <= 100 &&
+             isValidId(data.participantId) &&
+             data.participantName is string && data.participantName.size() >= 1 && data.participantName.size() <= 100 &&
+             isValidId(data.registrationId) &&
+             data.amount is number && data.amount > 0 &&
+             data.paymentDate is string && data.paymentDate.size() >= 8 && data.paymentDate.size() <= 20 &&
+             data.method in ['CASH', 'UPI', 'BANK_TRANSFER', 'OTHER'] &&
+             data.reference is string && data.reference.size() <= 100 &&
+             data.description is string && data.description.size() <= 300 &&
+             data.overpaymentAuthorized is bool &&
+             data.recordedByUid is string && data.recordedByUid.size() >= 1 && data.recordedByUid.size() <= 128 &&
+             data.recordedByUsername is string && data.recordedByUsername.size() >= 1 && data.recordedByUsername.size() <= 40 &&
+             data.voided is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidExpense(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             data.category in ['TRANSPORTATION', 'FOOD_AND_GROCERIES', 'ACCOMMODATION', 'TICKETS_AND_FEES', 'DECORATIONS', 'MISCELLANEOUS'] &&
+             data.amount is number && data.amount > 0 &&
+             data.expenseDate is string && data.expenseDate.size() >= 8 && data.expenseDate.size() <= 20 &&
+             data.paidTo is string && data.paidTo.size() <= 100 &&
+             data.description is string && data.description.size() <= 400 &&
+             isValidId(data.picnicPlanId) &&
+             data.picnicPlanName is string && data.picnicPlanName.size() >= 1 && data.picnicPlanName.size() <= 100 &&
+             data.addedByUid is string && data.addedByUid.size() >= 1 && data.addedByUid.size() <= 128 &&
+             data.addedByUsername is string && data.addedByUsername.size() >= 1 && data.addedByUsername.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidActivityLog(data) {
+      return data.adminUid is string && data.adminUid.size() >= 1 && data.adminUid.size() <= 128 &&
+             data.adminUsername is string && data.adminUsername.size() >= 1 && data.adminUsername.size() <= 40 &&
+             data.actionType is string && data.actionType.size() >= 2 && data.actionType.size() <= 50 &&
+             data.entityType is string && data.entityType.size() >= 2 && data.entityType.size() <= 40 &&
+             data.entityId is string && data.entityId.size() <= 128 &&
+             data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 200 &&
+             data.details is string && data.details.size() <= 500 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- COLLECTIONS ---
+
+    match /settings/shared_auth {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       !exists(/databases/$(database)/documents/settings/shared_auth) &&
+                       isValidSharedAuth(incoming()) &&
+                       (incoming().superAdminUid == request.auth.uid || incoming().superAdminUid == 'pending_biswo') &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['workspaceName', 'currencySymbol', 'sharedKeyHash', 'sharedKeySalt', 'superAdminUid', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['workspaceName', 'currencySymbol', 'sharedKeyHash', 'sharedKeySalt', 'superAdminUid', 'updatedByUid', 'createdAt', 'updatedAt']);
+      allow update: if isMainSuperAdmin() &&
+                       isValidSharedAuth(incoming()) &&
+                       (incoming().superAdminUid == existing().superAdminUid || (isMasterSuperAdminEmail() && incoming().superAdminUid == request.auth.uid)) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['workspaceName', 'currencySymbol', 'sharedKeyHash', 'sharedKeySalt', 'superAdminUid', 'updatedByUid', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /admin_accounts/{accountKey} {
+      allow get: if isAdmin() || isEmailVerified();
+      allow list: if isAdmin();
+      allow create: if isValidAccountKey(accountKey) &&
+                       isValidAdminAccount(incoming()) &&
+                       incoming().accountKey == accountKey &&
+                       incoming().keys().hasAll(['accountKey', 'username', 'displayName', 'email', 'role', 'passwordHash', 'passwordSalt', 'active', 'linkedUid', 'createdByUsername', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['accountKey', 'username', 'displayName', 'email', 'role', 'passwordHash', 'passwordSalt', 'active', 'linkedUid', 'createdByUsername', 'createdAt', 'updatedAt']) &&
+                       (
+                         isMainSuperAdmin() ||
+                         (
+                           isEmailVerified() &&
+                           incoming().role == 'SUPER_ADMIN' &&
+                           incoming().linkedUid == request.auth.uid &&
+                           incoming().active == true &&
+                           (
+                             isMasterSuperAdminEmail() ||
+                             (
+                               !exists(/databases/$(database)/documents/settings/shared_auth) &&
+                               getAfter(/databases/$(database)/documents/settings/shared_auth).data.superAdminUid == request.auth.uid
+                             )
+                           )
+                         ) ||
+                         (
+                           isEmailVerified() &&
+                           incoming().role == 'ADMIN' &&
+                           incoming().linkedUid == request.auth.uid &&
+                           incoming().active == true &&
+                           existsAfter(/databases/$(database)/documents/settings/shared_auth)
+                         )
+                       );
+      allow update: if isValidAccountKey(accountKey) &&
+                       isValidAdminAccount(incoming()) &&
+                       incoming().accountKey == existing().accountKey &&
+                       incoming().username == existing().username &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().createdByUsername == existing().createdByUsername &&
+                       (
+                         (
+                           isMainSuperAdmin() &&
+                           (
+                             (existing().accountKey != 'biswo' && existing().email.lower() != 'biswoprakash337@gmail.com') ||
+                             isMasterSuperAdminEmail()
+                           )
+                         ) ||
+                         (
+                           isAdmin() &&
+                           existing().linkedUid == request.auth.uid &&
+                           incoming().role == existing().role &&
+                           incoming().active == existing().active &&
+                           incoming().linkedUid == existing().linkedUid &&
+                           incoming().email == existing().email &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'passwordHash', 'passwordSalt', 'updatedAt'])
+                         ) ||
+                         (
+                           isEmailVerified() &&
+                           existing().active == true &&
+                           existing().linkedUid == '' &&
+                           (existing().email == '' || (request.auth.token.email is string && existing().email.lower() == request.auth.token.email.lower())) &&
+                           incoming().role == existing().role &&
+                           incoming().active == existing().active &&
+                           incoming().linkedUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isMainSuperAdmin() &&
+                       existing().linkedUid != request.auth.uid &&
+                       existing().accountKey != 'biswo' &&
+                       existing().email.lower() != 'biswoprakash337@gmail.com';
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isEmailVerified() &&
+                       isValidId(uid) &&
+                       isValidAdminSession(incoming()) &&
+                       incoming().uid == uid &&
+                       incoming().keys().hasAll(['uid', 'accountKey', 'username', 'displayName', 'email', 'role', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'accountKey', 'username', 'displayName', 'email', 'role', 'createdAt', 'updatedAt']) &&
+                       (
+                         isMainSuperAdmin() ||
+                         (
+                           request.auth.uid == uid &&
+                           incoming().role == 'SUPER_ADMIN' &&
+                           isMasterSuperAdminEmail()
+                         ) ||
+                         (
+                           request.auth.uid == uid &&
+                           incoming().role == 'ADMIN' &&
+                           existsAfter(/databases/$(database)/documents/settings/shared_auth)
+                         ) ||
+                         (
+                           request.auth.uid == uid &&
+                           getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data.active == true &&
+                           getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data.linkedUid == uid &&
+                           incoming().role == getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data.role
+                         )
+                       );
+      allow update: if isValidId(uid) &&
+                       isValidAdminSession(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().accountKey == existing().accountKey &&
+                       incoming().username == existing().username &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isMainSuperAdmin() ||
+                         (
+                           isAdmin() &&
+                           request.auth.uid == uid &&
+                           incoming().role == existing().role &&
+                           incoming().email == existing().email &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isMainSuperAdmin() &&
+                       uid != request.auth.uid &&
+                       existing().accountKey != 'biswo' &&
+                       existing().email.lower() != 'biswoprakash337@gmail.com';
+    }
+
+    match /picnic_plans/{planId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(planId) &&
+                       isValidPicnicPlan(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['name', 'destination', 'picnicDate', 'startTime', 'returnTime', 'startingLocation', 'transportationDetails', 'estimatedBudget', 'perPersonContribution', 'foodMenu', 'activities', 'specialInstructions', 'description', 'status', 'archived', 'createdByUid', 'createdByUsername', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'destination', 'picnicDate', 'startTime', 'returnTime', 'startingLocation', 'transportationDetails', 'estimatedBudget', 'perPersonContribution', 'foodMenu', 'activities', 'specialInstructions', 'description', 'status', 'archived', 'createdByUid', 'createdByUsername', 'createdAt', 'updatedAt']);
+      allow update: if isAdmin() &&
+                       isValidId(planId) &&
+                       isValidPicnicPlan(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdByUsername == existing().createdByUsername &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isSuperAdmin() || existing().createdByUid == request.auth.uid) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'destination', 'picnicDate', 'startTime', 'returnTime', 'startingLocation', 'transportationDetails', 'estimatedBudget', 'perPersonContribution', 'foodMenu', 'activities', 'specialInstructions', 'description', 'status', 'archived', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(planId) &&
+                       (isSuperAdmin() || existing().createdByUid == request.auth.uid);
+    }
+
+    match /participants/{participantId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(participantId) &&
+                       isValidParticipant(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['fullName', 'phone', 'address', 'registrationDate', 'notes', 'archived', 'createdByUid', 'createdByUsername', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['fullName', 'phone', 'address', 'registrationDate', 'notes', 'attendanceStatus', 'archived', 'createdByUid', 'createdByUsername', 'createdAt', 'updatedAt']);
+      allow update: if isAdmin() &&
+                       isValidId(participantId) &&
+                       isValidParticipant(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdByUsername == existing().createdByUsername &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isSuperAdmin() || existing().createdByUid == request.auth.uid) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'address', 'registrationDate', 'notes', 'attendanceStatus', 'archived', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(participantId) &&
+                       (isSuperAdmin() || existing().createdByUid == request.auth.uid);
+    }
+
+    match /picnic_participants/{registrationId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(registrationId) &&
+                       isValidPicnicParticipant(incoming()) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['picnicPlanId', 'picnicPlanName', 'participantId', 'participantName', 'registrationDate', 'amountPayable', 'amountPaid', 'remainingBalance', 'paymentStatus', 'notes', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['picnicPlanId', 'picnicPlanName', 'participantId', 'participantName', 'registrationDate', 'amountPayable', 'amountPaid', 'remainingBalance', 'paymentStatus', 'attendanceStatus', 'notes', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       existsAfter(/databases/$(database)/documents/picnic_plans/$(incoming().picnicPlanId)) &&
+                       existsAfter(/databases/$(database)/documents/participants/$(incoming().participantId));
+      allow update: if isAdmin() &&
+                       isValidId(registrationId) &&
+                       isValidPicnicParticipant(incoming()) &&
+                       incoming().picnicPlanId == existing().picnicPlanId &&
+                       incoming().participantId == existing().participantId &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['picnicPlanName', 'participantName', 'registrationDate', 'amountPayable', 'amountPaid', 'remainingBalance', 'paymentStatus', 'attendanceStatus', 'notes', 'active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(registrationId) &&
+                       (isSuperAdmin() || existing().createdByUid == request.auth.uid);
+    }
+
+    match /payments/{paymentId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(paymentId) &&
+                       isValidPayment(incoming()) &&
+                       incoming().recordedByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['transactionCode', 'picnicPlanId', 'picnicPlanName', 'participantId', 'participantName', 'registrationId', 'amount', 'paymentDate', 'method', 'reference', 'description', 'overpaymentAuthorized', 'recordedByUid', 'recordedByUsername', 'voided', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['transactionCode', 'picnicPlanId', 'picnicPlanName', 'participantId', 'participantName', 'registrationId', 'amount', 'paymentDate', 'method', 'reference', 'description', 'overpaymentAuthorized', 'recordedByUid', 'recordedByUsername', 'voided', 'createdAt', 'updatedAt']) &&
+                       existsAfter(/databases/$(database)/documents/picnic_participants/$(incoming().registrationId));
+      allow update: if isAdmin() &&
+                       isValidId(paymentId) &&
+                       isValidPayment(incoming()) &&
+                       incoming().transactionCode == existing().transactionCode &&
+                       incoming().picnicPlanId == existing().picnicPlanId &&
+                       incoming().participantId == existing().participantId &&
+                       incoming().registrationId == existing().registrationId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isSuperAdmin() || existing().recordedByUid == request.auth.uid) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['picnicPlanName', 'participantName', 'amount', 'paymentDate', 'method', 'reference', 'description', 'overpaymentAuthorized', 'recordedByUid', 'recordedByUsername', 'voided', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(paymentId) &&
+                       (isSuperAdmin() || existing().recordedByUid == request.auth.uid);
+    }
+
+    match /expenses/{expenseId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(expenseId) &&
+                       isValidExpense(incoming()) &&
+                       incoming().addedByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'category', 'amount', 'expenseDate', 'paidTo', 'description', 'picnicPlanId', 'picnicPlanName', 'addedByUid', 'addedByUsername', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'category', 'amount', 'expenseDate', 'paidTo', 'description', 'picnicPlanId', 'picnicPlanName', 'addedByUid', 'addedByUsername', 'createdAt', 'updatedAt']) &&
+                       existsAfter(/databases/$(database)/documents/picnic_plans/$(incoming().picnicPlanId));
+      allow update: if isAdmin() &&
+                       isValidId(expenseId) &&
+                       isValidExpense(incoming()) &&
+                       incoming().addedByUid == existing().addedByUid &&
+                       incoming().addedByUsername == existing().addedByUsername &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isSuperAdmin() || existing().addedByUid == request.auth.uid) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'amount', 'expenseDate', 'paidTo', 'description', 'picnicPlanId', 'picnicPlanName', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(expenseId) &&
+                       (isSuperAdmin() || existing().addedByUid == request.auth.uid);
+    }
+
+    match /activity_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isEmailVerified() &&
+                       isValidId(logId) &&
+                       isValidActivityLog(incoming()) &&
+                       incoming().adminUid == request.auth.uid &&
+                       incoming().keys().hasAll(['adminUid', 'adminUsername', 'actionType', 'entityType', 'entityId', 'summary', 'details', 'createdAt']) &&
+                       incoming().keys().hasOnly(['adminUid', 'adminUsername', 'actionType', 'entityType', 'entityId', 'summary', 'details', 'createdAt']) &&
+                       (
+                         isAdmin() ||
+                         existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
+                       );
+      allow update, delete: if false;
+    }
+  }
+}

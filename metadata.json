@@ -1,0 +1,8 @@
+{
+  "name": "Remix Picnic Planner",
+  "description": "Smart picnic planner and group management app for plans, participants, payments, expenses, reports, and multi-admin workflows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

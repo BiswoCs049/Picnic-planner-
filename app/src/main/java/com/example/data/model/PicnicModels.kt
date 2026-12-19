@@ -1,0 +1,421 @@
+package com.example.data.model
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+import kotlin.math.max
+import kotlin.math.roundToLong
+
+enum class AdminRole(val label: String) {
+    SUPER_ADMIN("Super Admin"),
+    ADMIN("Admin");
+
+    companion object {
+        fun fromRaw(raw: String?): AdminRole =
+            entries.firstOrNull { it.name == raw } ?: ADMIN
+    }
+}
+
+enum class PicnicStatus(val label: String) {
+    DRAFT("Draft"),
+    UPCOMING("Upcoming"),
+    COMPLETED("Completed"),
+    CANCELLED("Cancelled");
+
+    companion object {
+        fun fromRaw(raw: String?): PicnicStatus =
+            entries.firstOrNull { it.name == raw } ?: DRAFT
+    }
+}
+
+enum class AttendanceStatus(val label: String) {
+    CONFIRMED("Confirm"),
+    DENIED("Deny"),
+    MAYBE("Maybe");
+
+    companion object {
+        fun fromRaw(raw: String?): AttendanceStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: CONFIRMED
+    }
+}
+
+enum class PaymentStatus(val label: String) {
+    PAID("Paid"),
+    PARTIAL("Partial"),
+    PENDING("Pending");
+
+    companion object {
+        fun fromRaw(raw: String?): PaymentStatus =
+            entries.firstOrNull { it.name == raw } ?: PENDING
+    }
+}
+
+enum class PaymentMethod(val label: String) {
+    CASH("Cash"),
+    UPI("UPI"),
+    BANK_TRANSFER("Bank Transfer"),
+    OTHER("Other");
+
+    companion object {
+        fun fromRaw(raw: String?): PaymentMethod =
+            entries.firstOrNull { it.name == raw } ?: CASH
+    }
+}
+
+enum class ExpenseCategory(val label: String) {
+    TRANSPORTATION("Transportation"),
+    FOOD_AND_GROCERIES("Food & Groceries"),
+    ACCOMMODATION("Accommodation"),
+    TICKETS_AND_FEES("Tickets & Entry Fees"),
+    DECORATIONS("Decorations"),
+    MISCELLANEOUS("Miscellaneous");
+
+    companion object {
+        fun fromRaw(raw: String?): ExpenseCategory =
+            entries.firstOrNull { it.name == raw } ?: MISCELLANEOUS
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class SharedAuthSettings(
+    @DocumentId val id: String = "",
+    val workspaceName: String = "Meadow Picnic Club",
+    val currencySymbol: String = "$",
+    val sharedKeyHash: String = "",
+    val sharedKeySalt: String = "",
+    val superAdminUid: String = "",
+    val updatedByUid: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AdminAccount(
+    @DocumentId val id: String = "",
+    val accountKey: String = "",
+    val username: String = "",
+    val displayName: String = "",
+    val email: String = "",
+    val role: String = AdminRole.ADMIN.name,
+    val passwordHash: String = "",
+    val passwordSalt: String = "",
+    val active: Boolean = true,
+    val linkedUid: String = "",
+    val createdByUsername: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val roleEnum: AdminRole get() = AdminRole.fromRaw(role)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class AdminSession(
+    @DocumentId val id: String = "",
+    val uid: String = "",
+    val accountKey: String = "",
+    val username: String = "",
+    val displayName: String = "",
+    val email: String = "",
+    val role: String = AdminRole.ADMIN.name,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val roleEnum: AdminRole get() = AdminRole.fromRaw(role)
+    val isSuperAdmin: Boolean get() = roleEnum == AdminRole.SUPER_ADMIN
+    val isMainSuperAdmin: Boolean
+        get() = isSuperAdmin && PicnicFinancialMath.isMasterSuperAdmin(email, username, accountKey)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PicnicPlan(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val destination: String = "",
+    val picnicDate: String = "",
+    val startTime: String = "",
+    val returnTime: String = "",
+    val startingLocation: String = "",
+    val transportationDetails: String = "",
+    val estimatedBudget: Double = 0.0,
+    val perPersonContribution: Double = 0.0,
+    val foodMenu: String = "",
+    val activities: String = "",
+    val specialInstructions: String = "",
+    val description: String = "",
+    val status: String = PicnicStatus.UPCOMING.name,
+    val archived: Boolean = false,
+    val createdByUid: String = "",
+    val createdByUsername: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val statusEnum: PicnicStatus get() = PicnicStatus.fromRaw(status)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class Participant(
+    @DocumentId val id: String = "",
+    val fullName: String = "",
+    val phone: String = "",
+    val address: String = "",
+    val registrationDate: String = "",
+    val notes: String = "",
+    val attendanceStatus: String = AttendanceStatus.CONFIRMED.name,
+    val archived: Boolean = false,
+    val createdByUid: String = "",
+    val createdByUsername: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val attendanceStatusEnum: AttendanceStatus get() = AttendanceStatus.fromRaw(attendanceStatus)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PicnicParticipant(
+    @DocumentId val id: String = "",
+    val picnicPlanId: String = "",
+    val picnicPlanName: String = "",
+    val participantId: String = "",
+    val participantName: String = "",
+    val registrationDate: String = "",
+    val amountPayable: Double = 0.0,
+    val amountPaid: Double = 0.0,
+    val remainingBalance: Double = 0.0,
+    val paymentStatus: String = PaymentStatus.PENDING.name,
+    val attendanceStatus: String = AttendanceStatus.CONFIRMED.name,
+    val notes: String = "",
+    val active: Boolean = true,
+    val createdByUid: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val paymentStatusEnum: PaymentStatus get() = PaymentStatus.fromRaw(paymentStatus)
+    val attendanceStatusEnum: AttendanceStatus get() = AttendanceStatus.fromRaw(attendanceStatus)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class Payment(
+    @DocumentId val id: String = "",
+    val transactionCode: String = "",
+    val picnicPlanId: String = "",
+    val picnicPlanName: String = "",
+    val participantId: String = "",
+    val participantName: String = "",
+    val registrationId: String = "",
+    val amount: Double = 0.0,
+    val paymentDate: String = "",
+    val method: String = PaymentMethod.CASH.name,
+    val reference: String = "",
+    val description: String = "",
+    val overpaymentAuthorized: Boolean = false,
+    val recordedByUid: String = "",
+    val recordedByUsername: String = "",
+    val voided: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val methodEnum: PaymentMethod get() = PaymentMethod.fromRaw(method)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class Expense(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val category: String = ExpenseCategory.MISCELLANEOUS.name,
+    val amount: Double = 0.0,
+    val expenseDate: String = "",
+    val paidTo: String = "",
+    val description: String = "",
+    val picnicPlanId: String = "",
+    val picnicPlanName: String = "",
+    val addedByUid: String = "",
+    val addedByUsername: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val categoryEnum: ExpenseCategory get() = ExpenseCategory.fromRaw(category)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ActivityLog(
+    @DocumentId val id: String = "",
+    val adminUid: String = "",
+    val adminUsername: String = "",
+    val actionType: String = "",
+    val entityType: String = "",
+    val entityId: String = "",
+    val summary: String = "",
+    val details: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+data class ParticipantSummary(
+    val participant: Participant,
+    val registrations: List<PicnicParticipant>,
+    val totalPayable: Double,
+    val totalPaid: Double,
+    val remainingBalance: Double,
+    val aggregateStatus: PaymentStatus
+)
+
+data class PlanFinancialSummary(
+    val plan: PicnicPlan,
+    val registrations: List<PicnicParticipant>,
+    val payments: List<Payment>,
+    val expenses: List<Expense>,
+    val totalPayable: Double,
+    val totalCollected: Double,
+    val totalPending: Double,
+    val totalExpenses: Double,
+    val remainingFund: Double
+)
+
+data class DashboardSummary(
+    val totalParticipants: Int = 0,
+    val totalPayable: Double = 0.0,
+    val totalCollected: Double = 0.0,
+    val totalPending: Double = 0.0,
+    val totalExpenses: Double = 0.0,
+    val remainingBalance: Double = 0.0,
+    val totalPlans: Int = 0,
+    val totalAdmins: Int = 0,
+    val paidCount: Int = 0,
+    val partialCount: Int = 0,
+    val pendingCount: Int = 0,
+    val expenseByCategory: Map<ExpenseCategory, Double> = emptyMap(),
+    val recentParticipants: List<ParticipantSummary> = emptyList(),
+    val recentPayments: List<Payment> = emptyList(),
+    val upcomingPlans: List<PlanFinancialSummary> = emptyList()
+)
+
+data class WorkspaceAuthStatus(
+    val isWorkspaceInitialized: Boolean,
+    val workspaceName: String,
+    val activeAdminSession: AdminSession?
+)
+
+data class RecalculatedRegistration(
+    val amountPayable: Double,
+    val amountPaid: Double,
+    val remainingBalance: Double,
+    val paymentStatus: PaymentStatus
+)
+
+object PicnicFinancialMath {
+    const val MASTER_SUPER_ADMIN_EMAIL = "biswoprakash337@gmail.com"
+    const val MASTER_SUPER_ADMIN_USERNAME = "biswo"
+    const val MASTER_SUPER_ADMIN_ALIAS = "biswo1234"
+    const val MASTER_AUTH_KEY = "123456"
+
+    fun isMasterSuperAdminEmail(email: String?): Boolean =
+        email.orEmpty().trim().equals(MASTER_SUPER_ADMIN_EMAIL, ignoreCase = true)
+
+    fun isMasterSuperAdmin(email: String?, username: String = "", accountKey: String = ""): Boolean {
+        if (isMasterSuperAdminEmail(email)) return true
+        val normUser = normalizeAccountKey(username)
+        val normKey = normalizeAccountKey(accountKey)
+        return normUser == MASTER_SUPER_ADMIN_USERNAME ||
+            normKey == MASTER_SUPER_ADMIN_USERNAME ||
+            normUser == MASTER_SUPER_ADMIN_ALIAS ||
+            normKey == MASTER_SUPER_ADMIN_ALIAS
+    }
+
+    fun canManageAdmins(currentAdmin: AdminSession, workspaceSuperAdminUid: String?): Boolean {
+        if (!currentAdmin.isSuperAdmin) return false
+        if (isMasterSuperAdmin(currentAdmin.email, currentAdmin.username, currentAdmin.accountKey)) return true
+        if (!workspaceSuperAdminUid.isNullOrBlank()) {
+            return currentAdmin.uid == workspaceSuperAdminUid
+        }
+        return true
+    }
+
+    fun roundCents(value: Double): Double = (value * 100.0).roundToLong() / 100.0
+
+    fun normalizeAccountKey(username: String): String =
+        username.trim().lowercase().replace(Regex("[^a-z0-9_\\-]"), "_")
+
+    fun computePaymentStatus(payable: Double, paid: Double): PaymentStatus {
+        val remaining = roundCents(payable - paid)
+        return when {
+            remaining <= 0.009 -> PaymentStatus.PAID
+            paid > 0.009 -> PaymentStatus.PARTIAL
+            else -> PaymentStatus.PENDING
+        }
+    }
+
+    fun applyNewPayment(
+        payable: Double,
+        currentPaid: Double,
+        paymentAmount: Double,
+        overpaymentAuthorized: Boolean
+    ): RecalculatedRegistration {
+        val cleanAmount = roundCents(paymentAmount)
+        require(cleanAmount > 0.0) { "Payment amount must be greater than zero." }
+        val currentRemaining = max(0.0, roundCents(payable - currentPaid))
+        if (cleanAmount > currentRemaining + 0.009 && !overpaymentAuthorized) {
+            throw IllegalArgumentException(
+                "Payment ($cleanAmount) exceeds remaining balance ($currentRemaining). Authorize overpayment to proceed."
+            )
+        }
+        val newPaid = roundCents(currentPaid + cleanAmount)
+        val newRemaining = max(0.0, roundCents(payable - newPaid))
+        return RecalculatedRegistration(
+            amountPayable = roundCents(payable),
+            amountPaid = newPaid,
+            remainingBalance = newRemaining,
+            paymentStatus = computePaymentStatus(payable, newPaid)
+        )
+    }
+
+    fun applyEditedPayment(
+        payable: Double,
+        currentPaid: Double,
+        oldAmount: Double,
+        newAmount: Double,
+        overpaymentAuthorized: Boolean
+    ): RecalculatedRegistration {
+        val cleanAmount = roundCents(newAmount)
+        require(cleanAmount > 0.0) { "Payment amount must be greater than zero." }
+        val paidWithoutOld = max(0.0, roundCents(currentPaid - oldAmount))
+        val maxAllowed = max(0.0, roundCents(payable - paidWithoutOld))
+        if (cleanAmount > maxAllowed + 0.009 && !overpaymentAuthorized) {
+            throw IllegalArgumentException(
+                "Updated amount ($cleanAmount) exceeds balance ($maxAllowed). Authorize overpayment to proceed."
+            )
+        }
+        val newPaid = roundCents(paidWithoutOld + cleanAmount)
+        val newRemaining = max(0.0, roundCents(payable - newPaid))
+        return RecalculatedRegistration(
+            amountPayable = roundCents(payable),
+            amountPaid = newPaid,
+            remainingBalance = newRemaining,
+            paymentStatus = computePaymentStatus(payable, newPaid)
+        )
+    }
+
+    fun applyDeletedPayment(
+        payable: Double,
+        currentPaid: Double,
+        deletedAmount: Double
+    ): RecalculatedRegistration {
+        val newPaid = max(0.0, roundCents(currentPaid - deletedAmount))
+        val newRemaining = max(0.0, roundCents(payable - newPaid))
+        return RecalculatedRegistration(
+            amountPayable = roundCents(payable),
+            amountPaid = newPaid,
+            remainingBalance = newRemaining,
+            paymentStatus = computePaymentStatus(payable, newPaid)
+        )
+    }
+}

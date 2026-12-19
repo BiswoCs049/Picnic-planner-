@@ -1,0 +1,222 @@
+{
+  "entities": {
+    "SharedAuthSettings": {
+      "title": "SharedAuthSettings",
+      "description": "Workspace configuration and salted PBKDF2 hash of the shared admin authentication key.",
+      "type": "object",
+      "properties": {
+        "workspaceName": { "type": "string", "description": "Display name of the picnic organization or group." },
+        "currencySymbol": { "type": "string", "description": "Currency symbol used across financial displays and exports." },
+        "sharedKeyHash": { "type": "string", "description": "PBKDF2-HMAC-SHA256 hash of the shared authentication key." },
+        "sharedKeySalt": { "type": "string", "description": "Base64-encoded random salt for the shared key hash." },
+        "superAdminUid": { "type": "string", "description": "Firebase UID of the workspace super administrator." },
+        "updatedByUid": { "type": "string", "description": "Firebase UID of the super admin who last updated settings." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["workspaceName", "currencySymbol", "sharedKeyHash", "sharedKeySalt", "superAdminUid", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "AdminAccount": {
+      "title": "AdminAccount",
+      "description": "Administrator credential record keyed by lowercase username.",
+      "type": "object",
+      "properties": {
+        "accountKey": { "type": "string", "description": "Normalized lowercase username key matching document ID." },
+        "username": { "type": "string", "description": "Admin login username." },
+        "displayName": { "type": "string", "description": "Full display name of the administrator." },
+        "email": { "type": "string", "description": "Google email address bound to this admin account (optional)." },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN"], "description": "Role within the picnic workspace." },
+        "passwordHash": { "type": "string", "description": "PBKDF2-HMAC-SHA256 hash of the admin personal password." },
+        "passwordSalt": { "type": "string", "description": "Base64-encoded random salt for the password hash." },
+        "active": { "type": "boolean", "description": "Whether this admin account is enabled." },
+        "linkedUid": { "type": "string", "description": "Firebase UID linked to this admin account once claimed." },
+        "createdByUsername": { "type": "string", "description": "Username of the super admin who created this account." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when updated." }
+      },
+      "required": ["accountKey", "username", "displayName", "email", "role", "passwordHash", "passwordSalt", "active", "linkedUid", "createdByUsername", "createdAt", "updatedAt"]
+    },
+    "AdminSession": {
+      "title": "AdminSession",
+      "description": "Verified active administrator mapping keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "accountKey": { "type": "string", "description": "Associated AdminAccount key." },
+        "username": { "type": "string", "description": "Admin username." },
+        "displayName": { "type": "string", "description": "Admin display name." },
+        "email": { "type": "string", "description": "Verified Google account email." },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "ADMIN"], "description": "Admin role." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when linked." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when updated." }
+      },
+      "required": ["uid", "accountKey", "username", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "PicnicPlan": {
+      "title": "PicnicPlan",
+      "description": "Group picnic event plan with itinerary, budget, menu, and status.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "destination": { "type": "string" },
+        "picnicDate": { "type": "string" },
+        "startTime": { "type": "string" },
+        "returnTime": { "type": "string" },
+        "startingLocation": { "type": "string" },
+        "transportationDetails": { "type": "string" },
+        "estimatedBudget": { "type": "number" },
+        "perPersonContribution": { "type": "number" },
+        "foodMenu": { "type": "string" },
+        "activities": { "type": "string" },
+        "specialInstructions": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["DRAFT", "UPCOMING", "COMPLETED", "CANCELLED"] },
+        "archived": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdByUsername": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "destination", "picnicDate", "startTime", "returnTime", "startingLocation", "transportationDetails", "estimatedBudget", "perPersonContribution", "foodMenu", "activities", "specialInstructions", "description", "status", "archived", "createdByUid", "createdByUsername", "createdAt", "updatedAt"]
+    },
+    "Participant": {
+      "title": "Participant",
+      "description": "Person profile who can register across multiple picnic plans.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "registrationDate": { "type": "string" },
+        "notes": { "type": "string" },
+        "archived": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdByUsername": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "phone", "address", "registrationDate", "notes", "archived", "createdByUid", "createdByUsername", "createdAt", "updatedAt"]
+    },
+    "PicnicParticipant": {
+      "title": "PicnicParticipant",
+      "description": "Per-picnic registration record maintaining independent payable, paid, and remaining balances.",
+      "type": "object",
+      "properties": {
+        "picnicPlanId": { "type": "string" },
+        "picnicPlanName": { "type": "string" },
+        "participantId": { "type": "string" },
+        "participantName": { "type": "string" },
+        "registrationDate": { "type": "string" },
+        "amountPayable": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "remainingBalance": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["PAID", "PARTIAL", "PENDING"] },
+        "notes": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["picnicPlanId", "picnicPlanName", "participantId", "participantName", "registrationDate", "amountPayable", "amountPaid", "remainingBalance", "paymentStatus", "notes", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Financial payment transaction linked to a participant and picnic registration.",
+      "type": "object",
+      "properties": {
+        "transactionCode": { "type": "string" },
+        "picnicPlanId": { "type": "string" },
+        "picnicPlanName": { "type": "string" },
+        "participantId": { "type": "string" },
+        "participantName": { "type": "string" },
+        "registrationId": { "type": "string" },
+        "amount": { "type": "number" },
+        "paymentDate": { "type": "string" },
+        "method": { "type": "string", "enum": ["CASH", "UPI", "BANK_TRANSFER", "OTHER"] },
+        "reference": { "type": "string" },
+        "description": { "type": "string" },
+        "overpaymentAuthorized": { "type": "boolean" },
+        "recordedByUid": { "type": "string" },
+        "recordedByUsername": { "type": "string" },
+        "voided": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transactionCode", "picnicPlanId", "picnicPlanName", "participantId", "participantName", "registrationId", "amount", "paymentDate", "method", "reference", "description", "overpaymentAuthorized", "recordedByUid", "recordedByUsername", "voided", "createdAt", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Categorized picnic expense linked to a picnic plan.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["TRANSPORTATION", "FOOD_AND_GROCERIES", "ACCOMMODATION", "TICKETS_AND_FEES", "DECORATIONS", "MISCELLANEOUS"] },
+        "amount": { "type": "number" },
+        "expenseDate": { "type": "string" },
+        "paidTo": { "type": "string" },
+        "description": { "type": "string" },
+        "picnicPlanId": { "type": "string" },
+        "picnicPlanName": { "type": "string" },
+        "addedByUid": { "type": "string" },
+        "addedByUsername": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "amount", "expenseDate", "paidTo", "description", "picnicPlanId", "picnicPlanName", "addedByUid", "addedByUsername", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable admin audit log entry.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string" },
+        "adminUsername": { "type": "string" },
+        "actionType": { "type": "string" },
+        "entityType": { "type": "string" },
+        "entityId": { "type": "string" },
+        "summary": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminUsername", "actionType", "entityType", "entityId", "summary", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/settings/shared_auth": {
+      "schema": "SharedAuthSettings",
+      "description": "Singleton workspace settings and shared key hash."
+    },
+    "/admin_accounts/{accountKey}": {
+      "schema": "AdminAccount",
+      "description": "Admin credential accounts keyed by normalized username."
+    },
+    "/admins/{uid}": {
+      "schema": "AdminSession",
+      "description": "Active verified Google-authenticated administrator UIDs."
+    },
+    "/picnic_plans/{planId}": {
+      "schema": "PicnicPlan",
+      "description": "Picnic event plans."
+    },
+    "/participants/{participantId}": {
+      "schema": "Participant",
+      "description": "Group participants."
+    },
+    "/picnic_participants/{registrationId}": {
+      "schema": "PicnicParticipant",
+      "description": "Participant enrollments per picnic plan with independent payment balances."
+    },
+    "/payments/{paymentId}": {
+      "schema": "Payment",
+      "description": "Payment transactions linked to picnic registrations."
+    },
+    "/expenses/{expenseId}": {
+      "schema": "Expense",
+      "description": "Picnic expenses categorized by type."
+    },
+    "/activity_logs/{logId}": {
+      "schema": "ActivityLog",
+      "description": "Append-only administrator activity and audit trail."
+    }
+  }
+}
