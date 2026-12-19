@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,7 +19,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -27,20 +30,24 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AdminSession
@@ -57,7 +64,11 @@ fun SettingsScreen(
     onUpdateSettings: (String, String, String?) -> Unit,
     onSeedSampleData: () -> Unit,
     onFeedback: (String) -> Unit,
-    onRequestLogout: () -> Unit
+    onRequestLogout: () -> Unit,
+    isDarkTheme: Boolean = true,
+    onToggleDarkTheme: (Boolean) -> Unit = {},
+    isPetalRainEnabled: Boolean = true,
+    onTogglePetalRain: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var workspaceName by remember(data.settings?.workspaceName) {
@@ -109,10 +120,86 @@ fun SettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Appearance & Visual Comfort", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.DarkMode,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text("Obsidian Violet Dark Mode", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = if (isDarkTheme) "Deep Obsidian Violet active" else "Silver Lavender light mode active",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = isDarkTheme,
+                            onCheckedChange = onToggleDarkTheme,
+                            modifier = Modifier.testTag("theme_mode_switch")
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Spa,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                            Column {
+                                Text("Subtle Lavender Petal Rain", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "Ambient low-opacity falling petals across workspace",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = isPetalRainEnabled,
+                            onCheckedChange = onTogglePetalRain,
+                            modifier = Modifier.testTag("petal_rain_switch")
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Workspace & Shared Auth Settings", style = MaterialTheme.typography.titleMedium)
+                    Text("Workspace & Shared Auth Settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
                         text = if (canManageWorkspace) {
                             "Update workspace branding, currency, or rotate the shared authentication key used by administrators."
@@ -180,11 +267,15 @@ fun SettingsScreen(
                                 )
                                 newSharedKey = ""
                             },
-                            modifier = Modifier.fillMaxWidth().testTag("save_settings_button")
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("save_settings_button")
                         ) {
                             Icon(Icons.Rounded.Save, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Save Workspace Settings")
+                            Text("Save Workspace Settings", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -194,13 +285,19 @@ fun SettingsScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Data Backup & Development Tools", style = MaterialTheme.typography.titleMedium)
+                    Text("Data Backup & Development Tools", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     OutlinedButton(
                         onClick = { backupLauncher.launch("picnic_planner_backup.json") },
-                        modifier = Modifier.fillMaxWidth().testTag("export_backup_button")
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("export_backup_button")
                     ) {
                         Icon(Icons.Rounded.Backup, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
@@ -208,7 +305,11 @@ fun SettingsScreen(
                     }
                     OutlinedButton(
                         onClick = onSeedSampleData,
-                        modifier = Modifier.fillMaxWidth().testTag("seed_sample_data_button")
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("seed_sample_data_button")
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
@@ -221,12 +322,16 @@ fun SettingsScreen(
         item {
             Button(
                 onClick = onRequestLogout,
+                shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.fillMaxWidth().testTag("settings_logout_button")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("settings_logout_button")
             ) {
                 Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Sign Out")
+                Text("Sign Out", fontWeight = FontWeight.SemiBold)
             }
         }
 

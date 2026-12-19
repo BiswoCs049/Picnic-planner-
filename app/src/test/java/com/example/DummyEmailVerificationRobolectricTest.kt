@@ -1,10 +1,12 @@
 package com.example
 
+import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.ActivityLog
 import com.example.data.model.AdminAccount
 import com.example.data.model.AdminRole
@@ -19,7 +22,6 @@ import com.example.data.model.AdminSession
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.Participant
-import com.example.data.model.ParticipantSummary
 import com.example.data.model.Payment
 import com.example.data.model.PaymentMethod
 import com.example.data.model.PaymentStatus
@@ -28,9 +30,14 @@ import com.example.data.model.PicnicParticipant
 import com.example.data.model.PicnicPlan
 import com.example.data.model.PicnicStatus
 import com.example.data.model.SharedAuthSettings
+import com.example.data.remote.AdminAuthRepository
 import com.example.data.security.PasswordHasher
+import com.example.ui.auth.AdminAuthGateScreen
+import com.example.ui.auth.AuthScreen
+import com.example.ui.components.PaymentReceiptDialog
 import com.example.ui.screens.ActivityLogsScreen
 import com.example.ui.screens.AdminManagementScreen
+import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ExpensesScreen
 import com.example.ui.screens.ParticipantsScreen
 import com.example.ui.screens.PaymentsScreen
@@ -42,6 +49,7 @@ import com.example.ui.viewmodel.WorkspaceDataState
 import com.example.ui.viewmodel.computeWorkspaceState
 import com.example.util.ReportExporter
 import com.example.util.ReportType
+import com.google.firebase.FirebaseApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -254,10 +262,13 @@ class DummyEmailVerificationRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        // Displays email-bound dummy admin entry
+        // Scroll LazyColumn to email-bound dummy admin entry (below Sole Super Admin spotlight)
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admin_card_dummy_organizer"))
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("@dummy_organizer • admin.dummy@example.com").assertIsDisplayed()
 
         // Create new admin with inviteDummyEmail
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("create_admin_button"))
         composeRule.onNodeWithTag("create_admin_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("new_admin_username").performScrollTo().performTextInput("treasurer_dummy")
@@ -271,6 +282,7 @@ class DummyEmailVerificationRobolectricTest {
         assertEquals(inviteDummyEmail, createdEmail)
 
         // Toggle active status of dummy_organizer
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("toggle_active_dummy_organizer"))
         composeRule.onNodeWithTag("toggle_active_dummy_organizer").performClick()
         composeRule.waitForIdle()
         assertEquals("dummy_organizer", toggledTarget?.accountKey)
@@ -427,5 +439,251 @@ class DummyEmailVerificationRobolectricTest {
         composeRule.onNodeWithTag("activity_search_input").performTextInput(adminDummyEmail)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Recorded TXN-DUMMY-001 under $adminDummyEmail").assertIsDisplayed()
+    }
+
+    @Test
+    fun `dummy email admin verifies ReportsScreen preview and report type switching`() {
+        val state = buildDummyWorkspaceState()
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                ReportsScreen(data = state, onExportMessage = {})
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reports_list").performScrollToNode(hasTestTag("report_type_payment_collection"))
+        composeRule.onNodeWithTag("report_type_payment_collection").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reports_list").performScrollToNode(hasTestTag("report_preview_title"))
+        composeRule.onNodeWithText("Payment Collection Report").assertIsDisplayed()
+    }
+
+    @Test
+    fun `sole super admin biswo_py removes AlokKumar and deletes inactive or active dummy admins cleanly`() {
+        val biswoSession = AdminSession(
+            id = "uid_biswo",
+            uid = "uid_biswo",
+            accountKey = PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY,
+            username = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
+            displayName = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
+            email = PicnicFinancialMath.MASTER_SUPER_ADMIN_EMAIL,
+            role = AdminRole.SUPER_ADMIN.name
+        )
+        val alokStale = AdminAccount(
+            accountKey = "alokkumar",
+            username = "AlokKumar",
+            displayName = "Alok Kumar",
+            email = "alokkumar.dummy@example.com",
+            role = AdminRole.SUPER_ADMIN.name,
+            active = true,
+            linkedUid = "uid_alok"
+        )
+        val biswoAcct = AdminAccount(
+            accountKey = "biswo",
+            username = "biswo.py",
+            displayName = "biswo.py",
+            email = PicnicFinancialMath.MASTER_SUPER_ADMIN_EMAIL,
+            role = AdminRole.SUPER_ADMIN.name,
+            active = true,
+            linkedUid = "uid_biswo"
+        )
+        val disabledDummy = AdminAccount(
+            accountKey = "disabled_dummy",
+            username = "disabled_dummy",
+            displayName = "Disabled Dummy",
+            email = wrongDummyEmail,
+            role = AdminRole.ADMIN.name,
+            active = false,
+            linkedUid = "uid_wrong"
+        )
+        val base = buildDummyWorkspaceState()
+        val stateWithAlok = base.copy(admins = listOf(biswoAcct, alokStale, disabledDummy))
+        var deletedTarget: AdminAccount? = null
+
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                AdminManagementScreen(
+                    data = stateWithAlok,
+                    currentAdmin = biswoSession,
+                    onCreateAdmin = { _, _, _, _, _ -> },
+                    onToggleActive = { _, _ -> },
+                    onDeleteAdmin = { deletedTarget = it },
+                    onChangePassword = { _, _ -> }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Sole Super Admin spotlight renders biswo.py
+        composeRule.onNodeWithText("Super Admin: biswo.py").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admin_card_biswo"))
+        composeRule.onNodeWithTag("admin_card_biswo").assertIsDisplayed()
+        // AlokKumar super admin is filtered out and never protected/shown
+        composeRule.onNodeWithTag("admin_card_alokkumar").assertDoesNotExist()
+        // Disabled dummy admin is removable cleanly via delete_admin_disabled_dummy
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("delete_admin_disabled_dummy"))
+        composeRule.onNodeWithTag("delete_admin_disabled_dummy").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_dialog_button").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("disabled_dummy", deletedTarget?.accountKey)
+    }
+
+    @Test
+    fun `dummy email admin verifies Dashboard metrics and quick navigation`() {
+        val state = buildDummyWorkspaceState(payable = 60.0, paid = 25.0)
+        var navigatedPlans = false
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                DashboardScreen(
+                    data = state,
+                    currentAdmin = adminDummySession(),
+                    onNavigatePlans = { navigatedPlans = true },
+                    onNavigateParticipants = {},
+                    onNavigatePayments = {},
+                    onNavigateExpenses = {},
+                    onSeedSampleData = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Dummy Picnic Club").assertIsDisplayed()
+        composeRule.onNodeWithTag("dash_new_plan_btn").performClick()
+        assertTrue(navigatedPlans)
+    }
+
+    @Test
+    fun `dummy email admin verifies Participants numeric settle dialog without slider animation`() {
+        val state = buildDummyWorkspaceState(payable = 60.0, paid = 25.0)
+        var settledAmount: Double? = null
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                ParticipantsScreen(
+                    data = state,
+                    onAddParticipant = { _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onBulkAdd = { _, _, _, _ -> },
+                    onUpdateParticipant = {},
+                    onEnrollInPlan = { _, _, _ -> },
+                    onUpdateRegistrationPayable = { _, _ -> },
+                    onSettlePayment = { _, amt -> settledAmount = amt },
+                    onDeleteParticipant = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_payment_button_dummy_p1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settle_payment_slider").performTextClearance()
+        composeRule.onNodeWithTag("settle_payment_slider").performTextInput("20")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_settle_slider_button").assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        assertEquals(20.0, settledAmount ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `dummy email admin verifies ExpensesScreen create expense flow`() {
+        val state = buildDummyWorkspaceState(payable = 60.0, paid = 25.0)
+        var addedExpense: Expense? = null
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                ExpensesScreen(
+                    data = state,
+                    onSaveExpense = { addedExpense = it },
+                    onDeleteExpense = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("add_expense_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("expense_title_input").performTextInput("Sparkling Water")
+        composeRule.onNodeWithTag("expense_amount_input").performTextInput("18")
+        composeRule.onNodeWithTag("save_expense_button").assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        assertEquals("Sparkling Water", addedExpense?.title)
+        assertEquals(18.0, addedExpense?.amount ?: 0.0, 0.001)
+    }
+
+    @Test
+    fun `dummy email admin verifies PaymentReceiptDialog details and PDF export`() {
+        val state = buildDummyWorkspaceState(payable = 60.0, paid = 25.0)
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                PaymentReceiptDialog(
+                    payment = state.payments.first(),
+                    workspaceName = "Dummy Picnic Club",
+                    currency = "$",
+                    onDismiss = {},
+                    onExportFeedback = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("TXN-DUMMY-001").assertIsDisplayed()
+        composeRule.onNodeWithTag("save_receipt_pdf_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `auth screen renders Google Sign-In button cleanly`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(context)
+        }
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                AuthScreen(onAuthSuccess = {})
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("google_sign_in_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun `admin auth gate renders dummy email indicator and switch account button`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(context)
+        }
+        var switchedAccount = false
+        val authRepo = AdminAuthRepository(context)
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                AdminAuthGateScreen(
+                    adminAuthRepo = authRepo,
+                    userEmail = wrongDummyEmail,
+                    onAdminUnlocked = {},
+                    onSignOutGoogle = { switchedAccount = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Google: $wrongDummyEmail").assertIsDisplayed()
+        composeRule.onNodeWithTag("switch_google_account_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(switchedAccount)
+    }
+
+    @Test
+    fun `picnic planner theme defaults to obsidian violet picture palette`() {
+        var resolvedBg: androidx.compose.ui.graphics.Color? = null
+        var resolvedSurface: androidx.compose.ui.graphics.Color? = null
+        var resolvedPrimary: androidx.compose.ui.graphics.Color? = null
+        var resolvedOnSurface: androidx.compose.ui.graphics.Color? = null
+
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                resolvedBg = androidx.compose.material3.MaterialTheme.colorScheme.background
+                resolvedSurface = androidx.compose.material3.MaterialTheme.colorScheme.surface
+                resolvedPrimary = androidx.compose.material3.MaterialTheme.colorScheme.primary
+                resolvedOnSurface = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(com.example.ui.theme.DarkForestBg, resolvedBg)
+        assertEquals(com.example.ui.theme.DarkForestSurface, resolvedSurface)
+        assertEquals(com.example.ui.theme.DarkForestPrimary, resolvedPrimary)
+        assertEquals(com.example.ui.theme.DarkForestText, resolvedOnSurface)
     }
 }

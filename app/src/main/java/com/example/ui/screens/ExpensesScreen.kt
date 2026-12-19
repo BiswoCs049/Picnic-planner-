@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -57,11 +58,11 @@ import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyMeadowState
 import com.example.ui.components.SearchInputBar
 import com.example.ui.components.StatusPill
-import com.example.ui.theme.BerryCrimson
-import com.example.ui.theme.ForestPrimary
 import com.example.ui.theme.HarvestAmber
 import com.example.ui.theme.HarvestAmberContainer
-import com.example.ui.theme.MeadowEmerald
+import com.example.ui.theme.adaptiveAmberColor
+import com.example.ui.theme.adaptiveCrimsonColor
+import com.example.ui.theme.adaptiveEmeraldColor
 import com.example.ui.viewmodel.WorkspaceDataState
 import com.example.util.ReportExporter
 import java.text.SimpleDateFormat
@@ -99,7 +100,9 @@ fun ExpensesScreen(
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -112,7 +115,7 @@ fun ExpensesScreen(
                         Text(
                             ReportExporter.formatMoney(currency, data.dashboard.totalCollected),
                             style = MaterialTheme.typography.titleSmall,
-                            color = MeadowEmerald,
+                            color = adaptiveEmeraldColor(),
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -121,7 +124,7 @@ fun ExpensesScreen(
                         Text(
                             ReportExporter.formatMoney(currency, data.dashboard.totalExpenses),
                             style = MaterialTheme.typography.titleSmall,
-                            color = HarvestAmber,
+                            color = adaptiveAmberColor(),
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -130,7 +133,7 @@ fun ExpensesScreen(
                         Text(
                             ReportExporter.formatMoney(currency, data.dashboard.remainingBalance),
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (data.dashboard.remainingBalance >= 0) ForestPrimary else BerryCrimson,
+                            color = if (data.dashboard.remainingBalance >= 0) MaterialTheme.colorScheme.primary else adaptiveCrimsonColor(),
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -142,13 +145,15 @@ fun ExpensesScreen(
             Button(
                 onClick = { showAddDialog = true },
                 enabled = data.plans.isNotEmpty(),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(48.dp)
                     .testTag("add_expense_button")
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(if (data.plans.isEmpty()) "Create a Picnic Plan First" else "Add Expense")
+                Text(if (data.plans.isEmpty()) "Create a Picnic Plan First" else "Add Expense", fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -256,9 +261,10 @@ private fun ExpenseCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("expense_card_${expense.id}"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -267,7 +273,7 @@ private fun ExpenseCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(expense.title, style = MaterialTheme.typography.titleMedium)
+                    Text(expense.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
                         "${expense.picnicPlanName} • ${expense.expenseDate}",
                         style = MaterialTheme.typography.bodySmall,
@@ -277,7 +283,7 @@ private fun ExpenseCard(
                 Text(
                     text = "-${ReportExporter.formatMoney(currency, expense.amount)}",
                     style = MaterialTheme.typography.titleMedium,
-                    color = HarvestAmber,
+                    color = adaptiveAmberColor(),
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -297,10 +303,10 @@ private fun ExpenseCard(
                 }
                 Row {
                     IconButton(onClick = onEdit) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit expense", tint = ForestPrimary)
+                        Icon(Icons.Rounded.Edit, contentDescription = "Edit expense", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = onDelete) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Delete expense", tint = BerryCrimson)
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete expense", tint = adaptiveCrimsonColor())
                     }
                 }
             }

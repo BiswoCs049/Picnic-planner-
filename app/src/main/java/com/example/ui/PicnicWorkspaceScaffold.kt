@@ -2,7 +2,6 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -82,6 +81,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.ui.components.AdminRoleBadge
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.PaymentReceiptDialog
+import com.example.ui.components.SakuraRainOverlay
 import com.example.ui.screens.ActivityLogsScreen
 import com.example.ui.screens.AdminManagementScreen
 import com.example.ui.screens.DashboardScreen
@@ -94,6 +94,8 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.ForestPrimary
 import com.example.ui.theme.SageSoft
+import com.example.ui.theme.SakuraBlossom
+import com.example.ui.theme.SakuraSoftContainer
 import com.example.ui.viewmodel.PicnicViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.ui.viewmodel.WorkspaceDataState
@@ -139,7 +141,11 @@ private val BottomBarDestinations = listOf(
 @Composable
 fun PicnicWorkspaceScaffold(
     viewModel: PicnicViewModel,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    isDarkTheme: Boolean = true,
+    onToggleDarkTheme: (Boolean) -> Unit = {},
+    isPetalRainEnabled: Boolean = true,
+    onTogglePetalRain: (Boolean) -> Unit = {}
 ) {
     val uiState by viewModel.workspaceState.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
@@ -197,12 +203,18 @@ fun PicnicWorkspaceScaffold(
             ) {
                 Surface(
                     color = ForestDeep,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(ForestDeep, Color(0xFF471894), ForestPrimary)
+                                )
+                            )
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +229,7 @@ fun PicnicWorkspaceScaffold(
                             )
                         }
                         Text(
-                            text = "${viewModel.currentAdmin.displayName} (@${viewModel.currentAdmin.username})",
+                            text = "${viewModel.currentAdmin.effectiveDisplayName} (@${viewModel.currentAdmin.effectiveUsername})",
                             style = MaterialTheme.typography.bodySmall,
                             color = SageSoft
                         )
@@ -229,17 +241,18 @@ fun PicnicWorkspaceScaffold(
 
                 AllDestinations.forEach { dest ->
                     NavigationDrawerItem(
-                        label = { Text(dest.label) },
+                        label = { Text(dest.label, fontWeight = if (currentRoute == dest.route) FontWeight.SemiBold else FontWeight.Normal) },
                         selected = currentRoute == dest.route,
                         onClick = {
                             navigateTo(dest.route)
                             if (!isExpanded) scope.launch { drawerState.close() }
                         },
                         icon = { Icon(dest.icon, contentDescription = null) },
+                        shape = RoundedCornerShape(14.dp),
                         colors = NavigationDrawerItemDefaults.colors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedIconColor = ForestDeep,
-                            selectedTextColor = ForestDeep
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ),
                         modifier = Modifier.testTag("nav_drawer_${dest.route}")
                     )
@@ -248,7 +261,7 @@ fun PicnicWorkspaceScaffold(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                 NavigationDrawerItem(
-                    label = { Text("Logout", color = MaterialTheme.colorScheme.error) },
+                    label = { Text("Logout", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium) },
                     selected = false,
                     onClick = {
                         if (!isExpanded) scope.launch { drawerState.close() }
@@ -261,27 +274,27 @@ fun PicnicWorkspaceScaffold(
                             tint = MaterialTheme.colorScheme.error
                         )
                     },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.testTag("nav_drawer_logout")
                 )
             }
         }
 
         val mainScaffold: @Composable () -> Unit = {
-            val isDark = isSystemInDarkTheme()
-            val bgGradient = if (isDark) {
+            val bgGradient = if (isDarkTheme) {
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFF14241B),
-                        Color(0xFF0F1713),
-                        Color(0xFF0C130F)
+                        Color(0xFF0E081C),
+                        Color(0xFF170D32),
+                        Color(0xFF0B0714)
                     )
                 )
             } else {
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFFE8F5E9).copy(alpha = 0.5f),
-                        Color(0xFFFAF7F0),
-                        Color(0xFFF5F0E4)
+                        Color(0xFFF6F3FC),
+                        Color(0xFFEDE6FA),
+                        Color(0xFFF3F1FA)
                     )
                 )
             }
@@ -294,25 +307,28 @@ fun PicnicWorkspaceScaffold(
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    (if (isDark) Color(0xFF2D6A4F) else Color(0xFF52B788)).copy(alpha = if (isDark) 0.16f else 0.14f),
+                                    ForestPrimary.copy(alpha = if (isDarkTheme) 0.28f else 0.10f),
                                     Color.Transparent
                                 ),
-                                center = Offset(size.width * 0.85f, size.height * 0.08f),
-                                radius = size.width * 0.65f
+                                center = Offset(size.width * 0.86f, size.height * 0.08f),
+                                radius = size.width * 0.72f
                             )
                         )
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    (if (isDark) Color(0xFF1B4332) else Color(0xFFD97706)).copy(alpha = if (isDark) 0.12f else 0.06f),
+                                    SakuraBlossom.copy(alpha = if (isDarkTheme) 0.16f else 0.10f),
                                     Color.Transparent
                                 ),
-                                center = Offset(size.width * 0.15f, size.height * 0.65f),
-                                radius = size.width * 0.55f
+                                center = Offset(size.width * 0.10f, size.height * 0.72f),
+                                radius = size.width * 0.60f
                             )
                         )
                     }
             ) {
+                if (isPetalRainEnabled) {
+                    SakuraRainOverlay(alphaMultiplier = if (isDarkTheme) 0.55f else 0.42f)
+                }
                 Scaffold(
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -323,7 +339,7 @@ fun PicnicWorkspaceScaffold(
                             Column {
                                 Text(currentTitle, style = MaterialTheme.typography.titleLarge)
                                 Text(
-                                    text = workspaceName,
+                                    text = "$workspaceName • @${viewModel.currentAdmin.effectiveUsername}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -340,13 +356,16 @@ fun PicnicWorkspaceScaffold(
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
                         )
                     )
                 },
                 bottomBar = {
                     if (!isExpanded) {
-                        NavigationBar {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            tonalElevation = 3.dp
+                        ) {
                             BottomBarDestinations.forEach { dest ->
                                 NavigationBarItem(
                                     selected = currentRoute == dest.route,
@@ -503,7 +522,11 @@ fun PicnicWorkspaceScaffold(
                                                 onFeedback = { msg ->
                                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                                 },
-                                                onRequestLogout = { showLogoutDialog = true }
+                                                onRequestLogout = { showLogoutDialog = true },
+                                                isDarkTheme = isDarkTheme,
+                                                onToggleDarkTheme = onToggleDarkTheme,
+                                                isPetalRainEnabled = isPetalRainEnabled,
+                                                onTogglePetalRain = onTogglePetalRain
                                             )
                                         }
                                     }
@@ -519,7 +542,10 @@ fun PicnicWorkspaceScaffold(
         if (isExpanded) {
             PermanentNavigationDrawer(
                 drawerContent = {
-                    PermanentDrawerSheet(modifier = Modifier.width(272.dp)) {
+                    PermanentDrawerSheet(
+                        modifier = Modifier.width(272.dp),
+                        drawerContainerColor = MaterialTheme.colorScheme.surface
+                    ) {
                         drawerContent()
                     }
                 }
@@ -530,7 +556,10 @@ fun PicnicWorkspaceScaffold(
             ModalNavigationDrawer(
                 drawerState = drawerState,
                 drawerContent = {
-                    ModalDrawerSheet(modifier = Modifier.width(290.dp)) {
+                    ModalDrawerSheet(
+                        modifier = Modifier.width(290.dp),
+                        drawerContainerColor = MaterialTheme.colorScheme.surface
+                    ) {
                         drawerContent()
                     }
                 }

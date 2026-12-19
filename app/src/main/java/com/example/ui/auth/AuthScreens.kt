@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -86,10 +87,14 @@ import com.example.R
 import com.example.data.model.AdminSession
 import com.example.data.model.WorkspaceAuthStatus
 import com.example.data.remote.AdminAuthRepository
+import com.example.ui.components.SakuraRainOverlay
 import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.ForestPrimary
 import com.example.ui.theme.HarvestAmber
 import com.example.ui.theme.SageSoft
+import com.example.ui.theme.SakuraBlossom
+import com.example.ui.theme.SakuraPetal
+import com.example.ui.theme.SakuraSoftContainer
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -228,7 +233,9 @@ fun signOutFromFirebase(
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    isDarkTheme: Boolean = true,
+    isPetalRainEnabled: Boolean = true
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -252,41 +259,55 @@ fun AuthScreen(
         )
     }
 
+    val backdropBrush = if (isDarkTheme) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF0B0714),
+                Color(0xFF1A0D38),
+                Color(0xFF110A22),
+                Color(0xFF090512)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFF6F3FC),
+                Color(0xFFEDE6FA),
+                Color(0xFFF3F1FA),
+                Color(0xFFE7E0F6)
+            )
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        SageSoft.copy(alpha = 0.55f),
-                        MaterialTheme.colorScheme.background,
-                        Color(0xFFFEF3C7).copy(alpha = 0.25f),
-                        MaterialTheme.colorScheme.background
-                    )
-                )
-            )
+            .background(backdropBrush)
             .drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(ForestPrimary.copy(alpha = 0.14f), Color.Transparent),
-                        center = Offset(size.width * 0.85f, size.height * 0.10f),
-                        radius = size.width * 0.65f
+                        colors = listOf(ForestPrimary.copy(alpha = 0.34f), Color.Transparent),
+                        center = Offset(size.width * 0.82f, size.height * 0.14f),
+                        radius = size.width * 0.72f
                     )
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(HarvestAmber.copy(alpha = 0.08f), Color.Transparent),
-                        center = Offset(size.width * 0.15f, size.height * 0.85f),
-                        radius = size.width * 0.55f
+                        colors = listOf(SakuraBlossom.copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(size.width * 0.16f, size.height * 0.84f),
+                        radius = size.width * 0.60f
                     )
                 )
             }
-            .systemBarsPadding()
-            .padding(24.dp),
+            .systemBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
+        if (isPetalRainEnabled) {
+            SakuraRainOverlay(alphaMultiplier = if (isDarkTheme) 0.95f else 0.72f)
+        }
         Column(
             modifier = Modifier
+                .padding(24.dp)
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
@@ -296,7 +317,8 @@ fun AuthScreen(
             Card(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
             ) {
                 Column {
                     Image(
@@ -394,7 +416,10 @@ fun AuthScreen(
                                 .height(52.dp)
                                 .testTag("google_sign_in_button"),
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestPrimary)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForestPrimary,
+                                contentColor = Color.White
+                            )
                         ) {
                             if (isSigningIn || isCheckingAutoSignIn) {
                                 CircularProgressIndicator(
@@ -433,7 +458,9 @@ fun AdminAuthGateScreen(
     adminAuthRepo: AdminAuthRepository,
     userEmail: String,
     onAdminUnlocked: (AdminSession) -> Unit,
-    onSignOutGoogle: () -> Unit
+    onSignOutGoogle: () -> Unit,
+    isDarkTheme: Boolean = true,
+    isPetalRainEnabled: Boolean = true
 ) {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<WorkspaceAuthStatus?>(null) }
@@ -490,25 +517,43 @@ fun AdminAuthGateScreen(
         refreshStatus()
     }
 
+    val gateBackdrop = if (isDarkTheme) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF0B0714),
+                Color(0xFF1A0D38),
+                Color(0xFF110A22),
+                Color(0xFF090512)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFFF6F3FC),
+                Color(0xFFEDE6FA),
+                Color(0xFFF3F1FA),
+                Color(0xFFE7E0F6)
+            )
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        SageSoft.copy(alpha = 0.5f),
-                        MaterialTheme.colorScheme.background,
-                        Color(0xFFFEF3C7).copy(alpha = 0.2f),
-                        MaterialTheme.colorScheme.background
-                    )
-                )
-            )
+            .background(gateBackdrop)
             .drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(ForestPrimary.copy(alpha = 0.12f), Color.Transparent),
-                        center = Offset(size.width * 0.85f, size.height * 0.10f),
-                        radius = size.width * 0.65f
+                        colors = listOf(ForestPrimary.copy(alpha = if (isDarkTheme) 0.34f else 0.14f), Color.Transparent),
+                        center = Offset(size.width * 0.82f, size.height * 0.12f),
+                        radius = size.width * 0.72f
+                    )
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(SakuraPetal.copy(alpha = if (isDarkTheme) 0.18f else 0.16f), Color.Transparent),
+                        center = Offset(size.width * 0.14f, size.height * 0.86f),
+                        radius = size.width * 0.58f
                     )
                 )
             }
@@ -516,12 +561,15 @@ fun AdminAuthGateScreen(
             .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
+        if (isPetalRainEnabled) {
+            SakuraRainOverlay(alphaMultiplier = if (isDarkTheme) 0.75f else 0.55f)
+        }
         if (isLoadingStatus) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                CircularProgressIndicator(color = ForestPrimary)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 Text("Checking workspace configuration...", style = MaterialTheme.typography.bodyMedium)
             }
         } else {
@@ -534,7 +582,8 @@ fun AdminAuthGateScreen(
                     .fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -549,6 +598,7 @@ fun AdminAuthGateScreen(
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                             modifier = Modifier.size(48.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -559,20 +609,27 @@ fun AdminAuthGateScreen(
                                 )
                             }
                         }
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = if (isInitialized) {
                                     wsStatus.workspaceName
                                 } else {
                                     "First-Time Super Admin Setup"
                                 },
-                                style = MaterialTheme.typography.headlineSmall
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = "Google: $userEmail",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f),
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "Google: $userEmail",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
 
@@ -744,7 +801,11 @@ fun AdminAuthGateScreen(
                             .fillMaxWidth()
                             .height(50.dp)
                             .testTag("admin_unlock_button"),
-                        shape = RoundedCornerShape(14.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ForestPrimary,
+                            contentColor = Color.White
+                        )
                     ) {
                         if (isSubmitting) {
                             CircularProgressIndicator(

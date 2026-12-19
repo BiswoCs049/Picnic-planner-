@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -56,13 +59,14 @@ import com.example.ui.components.ExpenseBreakdownChartCard
 import com.example.ui.components.KpiMetricCard
 import com.example.ui.components.PaymentStatusBadge
 import com.example.ui.components.PicnicStatusBadge
-import com.example.ui.theme.BerryCrimson
 import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.ForestPrimary
-import com.example.ui.theme.HarvestAmber
-import com.example.ui.theme.MeadowEmerald
+import com.example.ui.theme.SageMedium
 import com.example.ui.theme.SageSoft
-import com.example.ui.theme.SkySlate
+import com.example.ui.theme.adaptiveAmberColor
+import com.example.ui.theme.adaptiveCrimsonColor
+import com.example.ui.theme.adaptiveEmeraldColor
+import com.example.ui.theme.adaptiveSkyColor
 import com.example.ui.viewmodel.WorkspaceDataState
 import com.example.util.ReportExporter
 
@@ -88,8 +92,10 @@ fun DashboardScreen(
         // Editorial Hero Card
         item {
             Card(
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = ForestDeep)
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = ForestDeep),
+                border = BorderStroke(1.dp, SageSoft.copy(alpha = 0.25f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
             ) {
                 Box {
                     Image(
@@ -97,10 +103,22 @@ fun DashboardScreen(
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(168.dp)
-                            .clip(RoundedCornerShape(22.dp)),
+                            .height(186.dp)
+                            .clip(RoundedCornerShape(24.dp)),
                         contentScale = ContentScale.Crop,
                         alpha = 0.34f
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        ForestDeep.copy(alpha = 0.86f),
+                                        ForestPrimary.copy(alpha = 0.50f)
+                                    )
+                                )
+                            )
                     )
                     Column(
                         modifier = Modifier
@@ -110,28 +128,32 @@ fun DashboardScreen(
                     ) {
                         Surface(
                             color = SageSoft.copy(alpha = 0.22f),
-                            shape = RoundedCornerShape(50)
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
                         ) {
                             Text(
-                                text = "${currentAdmin.roleEnum.label} • ${currentAdmin.username}",
+                                text = "${currentAdmin.roleEnum.label} • ${currentAdmin.effectiveUsername}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                         Text(
                             text = workspaceName,
                             style = MaterialTheme.typography.headlineMedium,
-                            color = Color.White
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "Real-time group funds, participant collections, and picnic logistics synced across ${dash.totalAdmins} admin(s).",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.88f)
+                            color = Color.White.copy(alpha = 0.92f)
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = onNavigatePayments,
+                                shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = ForestDeep),
                                 modifier = Modifier.testTag("dash_record_payment_btn")
                             ) {
@@ -139,6 +161,8 @@ fun DashboardScreen(
                             }
                             OutlinedButton(
                                 onClick = onNavigatePlans,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                                 modifier = Modifier.testTag("dash_new_plan_btn")
                             ) {
@@ -165,6 +189,10 @@ fun DashboardScreen(
         // 7 Real-time KPI Metrics (2-column grid rows)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val emerald = adaptiveEmeraldColor()
+                val crimson = adaptiveCrimsonColor()
+                val amber = adaptiveAmberColor()
+                val sky = adaptiveSkyColor()
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -174,7 +202,7 @@ fun DashboardScreen(
                         value = ReportExporter.formatMoney(currency, dash.totalCollected),
                         subtitle = "From ${data.payments.count { !it.voided }} payments",
                         icon = Icons.Rounded.Payments,
-                        accentColor = MeadowEmerald,
+                        accentColor = emerald,
                         modifier = Modifier
                             .weight(1f)
                             .clickable(onClick = onNavigatePayments)
@@ -184,7 +212,7 @@ fun DashboardScreen(
                         value = ReportExporter.formatMoney(currency, dash.totalPending),
                         subtitle = "${dash.pendingCount + dash.partialCount} unsettled",
                         icon = Icons.Rounded.HourglassTop,
-                        accentColor = BerryCrimson,
+                        accentColor = crimson,
                         modifier = Modifier
                             .weight(1f)
                             .clickable(onClick = onNavigateParticipants)
@@ -199,7 +227,7 @@ fun DashboardScreen(
                         value = ReportExporter.formatMoney(currency, dash.totalExpenses),
                         subtitle = "${data.expenses.size} entries",
                         icon = Icons.Rounded.Receipt,
-                        accentColor = HarvestAmber,
+                        accentColor = amber,
                         modifier = Modifier
                             .weight(1f)
                             .clickable(onClick = onNavigateExpenses)
@@ -209,7 +237,7 @@ fun DashboardScreen(
                         value = ReportExporter.formatMoney(currency, dash.remainingBalance),
                         subtitle = "Collection − Expenses",
                         icon = Icons.Rounded.AccountBalanceWallet,
-                        accentColor = if (dash.remainingBalance >= 0) ForestPrimary else BerryCrimson,
+                        accentColor = if (dash.remainingBalance >= 0) MaterialTheme.colorScheme.primary else crimson,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -222,7 +250,7 @@ fun DashboardScreen(
                         value = dash.totalParticipants.toString(),
                         subtitle = "${dash.paidCount} fully paid",
                         icon = Icons.Rounded.Groups,
-                        accentColor = SkySlate,
+                        accentColor = sky,
                         modifier = Modifier
                             .weight(1f)
                             .clickable(onClick = onNavigateParticipants)
@@ -243,7 +271,7 @@ fun DashboardScreen(
                     value = dash.totalAdmins.toString(),
                     subtitle = "Multi-admin real-time sync enabled",
                     icon = Icons.Rounded.AdminPanelSettings,
-                    accentColor = ForestDeep,
+                    accentColor = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -302,7 +330,7 @@ fun DashboardScreen(
                                 Text(
                                     "${summary.registrations.size} people • Net: ${ReportExporter.formatMoney(currency, summary.remainingFund)}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ForestPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                             PicnicStatusBadge(summary.plan.statusEnum)
@@ -346,7 +374,7 @@ fun DashboardScreen(
                             Text(
                                 text = "+${ReportExporter.formatMoney(currency, pay.amount)}",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MeadowEmerald,
+                                color = adaptiveEmeraldColor(),
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -405,7 +433,8 @@ private fun SectionCard(
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
     ) {
         Column(
             modifier = Modifier
@@ -418,7 +447,7 @@ private fun SectionCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 TextButton(onClick = onAction) { Text(actionLabel) }
             }
             content()

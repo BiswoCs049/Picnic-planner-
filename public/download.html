@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Picnic Planner — Sakura Edition APK</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body, #root {
+      min-height: 100%;
+      width: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    body {
+      background: #0B0714;
+      color: #F7F6FC;
+    }
+    .fallback-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .fallback-card {
+      background: #161028;
+      border: 1px solid #3E2D6B;
+      border-radius: 24px;
+      padding: 28px 24px;
+      max-width: 440px;
+      width: 100%;
+      text-align: center;
+    }
+    .fallback-btn {
+      display: inline-block;
+      margin-top: 16px;
+      padding: 14px 22px;
+      border-radius: 14px;
+      background: #8B3DFF;
+      color: #FFFFFF;
+      text-decoration: none;
+      font-weight: 600;
+    }
+  </style>
+  <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+</head>
+<body>
+  <div id="root">
+    <div class="fallback-wrap">
+      <div class="fallback-card">
+        <h1>Picnic Planner</h1>
+        <p style="margin-top:8px;color:#5A6B62;">Soft Sakura Eye-Care Android APK</p>
+        <a class="fallback-btn" href="/PicnicPlanner.apk" download="PicnicPlanner.apk">
+          Download PicnicPlanner.apk
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      if (!window.React || !window.ReactDOM) return;
+
+      const e = React.createElement;
+      const { useState, useEffect, useRef, useMemo } = React;
+
+      const THEMES = {
+        night: {
+          name: "Obsidian Violet",
+          bg: "radial-gradient(circle at 75% 24%, #3A1678 0%, #1B0C3A 46%, #0B0714 100%)",
+          cardBg: "rgba(22, 16, 40, 0.90)",
+          cardBorder: "rgba(192, 140, 255, 0.30)",
+          panelBg: "rgba(34, 25, 62, 0.85)",
+          panelBorder: "rgba(139, 61, 255, 0.32)",
+          text: "#F7F6FC",
+          muted: "#BEB7D4",
+          primary: "#8B3DFF",
+          primaryHover: "#7C3AED",
+          primaryText: "#FFFFFF",
+          sakuraBg: "rgba(139, 61, 255, 0.22)",
+          sakuraFg: "#C08CFF",
+          chipBg: "rgba(34, 25, 62, 0.88)",
+          chipBorder: "rgba(192, 140, 255, 0.30)",
+          petalColors: ["#C8A2FF", "#9F67FF", "#E7DCFF", "#8B3DFF"],
+          shadow: "0 22px 52px rgba(11, 7, 20, 0.72)"
+        },
+        day: {
+          name: "Silver Lavender",
+          bg: "linear-gradient(155deg, #F5F2FC 0%, #EDE7FA 52%, #F9F8FD 100%)",
+          cardBg: "rgba(252, 251, 255, 0.92)",
+          cardBorder: "rgba(139, 61, 255, 0.24)",
+          panelBg: "rgba(237, 228, 255, 0.62)",
+          panelBorder: "rgba(139, 61, 255, 0.22)",
+          text: "#140D26",
+          muted: "#564C75",
+          primary: "#7C3AED",
+          primaryHover: "#6D28D9",
+          primaryText: "#FFFFFF",
+          sakuraBg: "#EDE4FF",
+          sakuraFg: "#6D28D9",
+          chipBg: "rgba(255, 255, 255, 0.85)",
+          chipBorder: "rgba(139, 61, 255, 0.28)",
+          petalColors: ["#C8A2FF", "#B584FF", "#DFCCFF", "#9F67FF"],
+          shadow: "0 18px 42px rgba(40, 17, 84, 0.14)"
+        }
+      };
+
+      function SakuraRainCanvas({ intensity, theme }) {
+        const canvasRef = useRef(null);
+
+        useEffect(() => {
+          const canvas = canvasRef.current;
+          if (!canvas || intensity === "off") return;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return;
+
+          let rafId = 0;
+          let width = window.innerWidth;
+          let height = window.innerHeight;
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+          function resize() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            canvas.style.width = width + "px";
+            canvas.style.height = height + "px";
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          }
+
+          resize();
+          window.addEventListener("resize", resize);
+
+          const count = intensity === "breeze" ? 56 : 30;
+          const colors = theme.petalColors;
+
+          const petals = Array.from({ length: count }, (_, i) => ({
+            x: Math.random() * width,
+            y: Math.random() * height,
+            size: 7 + Math.random() * 8,
+            speedY: (intensity === "breeze" ? 0.85 : 0.52) + Math.random() * 0.75,
+            speedX: (intensity === "breeze" ? 0.45 : 0.20) + (Math.random() - 0.35) * 0.5,
+            swayAmp: 0.4 + Math.random() * 0.8,
+            swayFreq: 0.012 + Math.random() * 0.018,
+            phase: Math.random() * Math.PI * 2,
+            rot: Math.random() * Math.PI * 2,
+            rotSpeed: (Math.random() - 0.5) * 0.025,
+            tilt: 0.55 + Math.random() * 0.45,
+            alpha: 0.42 + Math.random() * 0.40,
+            color: colors[i % colors.length],
+            isBlossom: i % 5 === 0
+          }));
+
+          function drawPetal(p) {
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.rot);
+            ctx.scale(1, p.tilt);
+            ctx.globalAlpha = p.alpha;
+            ctx.fillStyle = p.color;
+
+            if (p.isBlossom) {
+              for (let k = 0; k < 5; k++) {
+                ctx.save();
+                ctx.rotate((k * Math.PI * 2) / 5);
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.bezierCurveTo(-p.size * 0.42, -p.size * 0.45, -p.size * 0.35, -p.size, 0, -p.size * 0.82);
+                ctx.bezierCurveTo(p.size * 0.35, -p.size, p.size * 0.42, -p.size * 0.45, 0, 0);
+                ctx.fill();
+                ctx.restore();
+              }
+              ctx.beginPath();
+              ctx.arc(0, 0, p.size * 0.16, 0, Math.PI * 2);
+              ctx.fillStyle = "rgba(235, 195, 130, 0.75)";
+              ctx.fill();
+            } else {
+              ctx.beginPath();
+              ctx.moveTo(0, -p.size * 0.55);
+              ctx.bezierCurveTo(p.size * 0.65, -p.size * 0.35, p.size * 0.55, p.size * 0.45, 0, p.size * 0.62);
+              ctx.bezierCurveTo(-p.size * 0.55, p.size * 0.45, -p.size * 0.65, -p.size * 0.35, 0, -p.size * 0.55);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+
+          let tick = 0;
+          function render() {
+            ctx.clearRect(0, 0, width, height);
+            tick += 1;
+            for (const p of petals) {
+              p.y += p.speedY;
+              p.x += p.speedX + Math.sin(tick * p.swayFreq + p.phase) * p.swayAmp;
+              p.rot += p.rotSpeed;
+
+              if (p.y > height + 24) {
+                p.y = -20;
+                p.x = Math.random() * width;
+              }
+              if (p.x > width + 24) p.x = -20;
+              if (p.x < -24) p.x = width + 20;
+
+              drawPetal(p);
+            }
+            rafId = window.requestAnimationFrame(render);
+          }
+
+          rafId = window.requestAnimationFrame(render);
+          return () => {
+            window.cancelAnimationFrame(rafId);
+            window.removeEventListener("resize", resize);
+          };
+        }, [intensity, theme]);
+
+        if (intensity === "off") return null;
+
+        return e("canvas", {
+          ref: canvasRef,
+          "aria-hidden": "true",
+          style: {
+            position: "fixed",
+            inset: 0,
+            pointerEvents: "none",
+            zIndex: 1
+          }
+        });
+      }
+
+      function App() {
+        const [mode, setMode] = useState("night");
+        const [rainIntensity, setRainIntensity] = useState("gentle");
+        const [copiedLabel, setCopiedLabel] = useState("");
+        const theme = THEMES[mode];
+
+        const apkPath = "/PicnicPlanner.apk";
+        const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
+        const directUrl = useMemo(() => currentOrigin + apkPath, [currentOrigin]);
+
+        function copyLink(url, label) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(() => {
+              setCopiedLabel(label);
+              setTimeout(() => setCopiedLabel(""), 2200);
+            });
+          }
+        }
+
+        const pillBtnStyle = (active) => ({
+          border: "1px solid " + (active ? theme.sakuraFg : theme.chipBorder),
+          background: active ? theme.sakuraBg : theme.chipBg,
+          color: active ? theme.sakuraFg : theme.text,
+          padding: "7px 12px",
+          borderRadius: "999px",
+          fontSize: "12px",
+          fontWeight: 600,
+          cursor: "pointer",
+          transition: "all 0.2s ease"
+        });
+
+        return e(
+          "div",
+          {
+            style: {
+              minHeight: "100vh",
+              background: theme.bg,
+              color: theme.text,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "24px 16px",
+              position: "relative",
+              transition: "background 0.35s ease, color 0.35s ease"
+            }
+          },
+          e(SakuraRainCanvas, { intensity: rainIntensity, theme }),
+          e(
+            "main",
+            {
+              style: {
+                position: "relative",
+                zIndex: 2,
+                width: "100%",
+                maxWidth: "468px",
+                background: theme.cardBg,
+                backdropFilter: "blur(14px)",
+                WebkitBackdropFilter: "blur(14px)",
+                borderRadius: "28px",
+                border: "1px solid " + theme.cardBorder,
+                boxShadow: theme.shadow,
+                padding: "26px 24px"
+              }
+            },
+            // Top eye-care & sakura controls
+            e(
+              "div",
+              {
+                style: {
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                  marginBottom: "20px"
+                }
+              },
+              e(
+                "div",
+                { style: { display: "flex", gap: "6px", alignItems: "center" } },
+                e(
+                  "button",
+                  {
+                    type: "button",
+                    style: pillBtnStyle(mode === "night"),
+                    onClick: () => setMode("night")
+                  },
+                  "🌌 Obsidian"
+                ),
+                e(
+                  "button",
+                  {
+                    type: "button",
+                    style: pillBtnStyle(mode === "day"),
+                    onClick: () => setMode("day")
+                  },
+                  "✨ Lavender"
+                )
+              ),
+              e(
+                "div",
+                { style: { display: "flex", gap: "6px", alignItems: "center" } },
+                e(
+                  "button",
+                  {
+                    type: "button",
+                    style: pillBtnStyle(rainIntensity === "gentle"),
+                    onClick: () => setRainIntensity("gentle")
+                  },
+                  "Gentle"
+                ),
+                e(
+                  "button",
+                  {
+                    type: "button",
+                    style: pillBtnStyle(rainIntensity === "breeze"),
+                    onClick: () => setRainIntensity("breeze")
+                  },
+                  "Breeze"
+                ),
+                e(
+                  "button",
+                  {
+                    type: "button",
+                    style: pillBtnStyle(rainIntensity === "off"),
+                    onClick: () => setRainIntensity("off")
+                  },
+                  "Pause"
+                )
+              )
+            ),
+
+            // Brand header
+            e(
+              "div",
+              { style: { textAlign: "center" } },
+              e(
+                "div",
+                {
+                  style: {
+                    width: "76px",
+                    height: "76px",
+                    borderRadius: "22px",
+                    background: theme.sakuraBg,
+                    border: "1px solid " + theme.cardBorder,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: "34px",
+                    marginBottom: "14px"
+                  }
+                },
+                "🌸"
+              ),
+              e(
+                "div",
+                {
+                  style: {
+                    display: "inline-block",
+                    padding: "4px 12px",
+                    borderRadius: "999px",
+                    background: theme.sakuraBg,
+                    color: theme.sakuraFg,
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    letterSpacing: "0.3px",
+                    marginBottom: "10px"
+                  }
+                },
+                "OBSIDIAN VIOLET EDITION"
+              ),
+              e(
+                "h1",
+                {
+                  style: {
+                    fontSize: "26px",
+                    fontWeight: 700,
+                    letterSpacing: "-0.3px",
+                    marginBottom: "6px"
+                  }
+                },
+                "Picnic Planner"
+              ),
+              e(
+                "p",
+                {
+                  style: {
+                    fontSize: "14px",
+                    color: theme.muted,
+                    lineHeight: 1.5,
+                    marginBottom: "22px"
+                  }
+                },
+                "Low-glare warm blossom interface with sole Super Admin (biswo.py) & real-time picnic ledger."
+              )
+            ),
+
+            // Primary APK Download button
+            e(
+              "a",
+              {
+                href: apkPath,
+                download: "PicnicPlanner.apk",
+                style: {
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "10px",
+                  width: "100%",
+                  background: theme.primary,
+                  color: theme.primaryText,
+                  textDecoration: "none",
+                  fontSize: "16px",
+                  fontWeight: 600,
+                  padding: "16px 20px",
+                  borderRadius: "16px",
+                  boxShadow: "0 8px 20px rgba(47, 102, 80, 0.25)",
+                  transition: "transform 0.15s ease"
+                }
+              },
+              "⬇ Download PicnicPlanner.apk"
+            ),
+
+            e(
+              "div",
+              {
+                style: {
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginTop: "12px",
+                  fontSize: "12px",
+                  color: theme.muted
+                }
+              },
+              e("span", null, "Android APK • 27.0 MB"),
+              e(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => copyLink(directUrl, "Copied APK link!"),
+                  style: {
+                    background: "transparent",
+                    border: "none",
+                    color: theme.sakuraFg,
+                    fontWeight: 600,
+                    fontSize: "12px",
+                    cursor: "pointer"
+                  }
+                },
+                copiedLabel || "Copy Direct URL"
+              )
+            ),
+
+            // Highlights & Install Guide
+            e(
+              "div",
+              {
+                style: {
+                  marginTop: "22px",
+                  background: theme.panelBg,
+                  border: "1px solid " + theme.panelBorder,
+                  borderRadius: "18px",
+                  padding: "16px"
+                }
+              },
+              e(
+                "h2",
+                {
+                  style: {
+                    fontSize: "12px",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.7px",
+                    color: theme.sakuraFg,
+                    marginBottom: "10px"
+                  }
+                },
+                "Quick Install on Vivo / Android"
+              ),
+              e(
+                "ol",
+                {
+                  style: {
+                    paddingLeft: "18px",
+                    fontSize: "13.5px",
+                    color: theme.muted,
+                    lineHeight: 1.6
+                  }
+                },
+                e("li", { style: { marginBottom: "6px" } }, "Tap Download PicnicPlanner.apk above."),
+                e("li", { style: { marginBottom: "6px" } }, "Open the downloaded file from your notification bar or Files / Downloads."),
+                e("li", null, "Tap Install and allow \"Install unknown apps\" if prompted.")
+              )
+            )
+          )
+        );
+      }
+
+      ReactDOM.createRoot(document.getElementById("root")).render(e(App));
+    })();
+  </script>
+</body>
+</html>

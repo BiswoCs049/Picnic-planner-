@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -78,8 +79,11 @@ import com.example.ui.theme.BerryCrimson
 import com.example.ui.theme.ForestPrimary
 import com.example.ui.theme.HarvestAmber
 import com.example.ui.theme.HarvestAmberContainer
+import com.example.ui.theme.MeadowActionGreen
 import com.example.ui.theme.MeadowEmerald
 import com.example.ui.theme.MeadowEmeraldContainer
+import com.example.ui.theme.adaptiveCrimsonColor
+import com.example.ui.theme.adaptiveEmeraldColor
 import com.example.ui.viewmodel.WorkspaceDataState
 import com.example.util.ReportExporter
 import java.text.SimpleDateFormat
@@ -135,27 +139,32 @@ fun ParticipantsScreen(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
                     onClick = { showAddDialog = true },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .height(48.dp)
                         .testTag("add_participant_button")
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add Person")
+                    Text("Add Person", fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = { showBulkDialog = true },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .weight(1f)
+                        .height(48.dp)
                         .testTag("bulk_add_participant_button")
                 ) {
                     Icon(Icons.Rounded.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Bulk Add")
+                    Text("Bulk Add", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -343,9 +352,10 @@ private fun ParticipantCard(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .testTag("participant_card_${p.id}"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -355,7 +365,7 @@ private fun ParticipantCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(p.fullName, style = MaterialTheme.typography.titleMedium)
+                        Text(p.fullName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         com.example.ui.components.AttendanceStatusBadge(p.attendanceStatusEnum)
                     }
                     Text(
@@ -384,7 +394,7 @@ private fun ParticipantCard(
                     Text(
                         text = "Balance: ${ReportExporter.formatMoney(currency, summary.remainingBalance)} • ${summary.registrations.size} plan(s)",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (summary.remainingBalance > 0.0) BerryCrimson else MeadowEmerald
+                        color = if (summary.remainingBalance > 0.0) adaptiveCrimsonColor() else adaptiveEmeraldColor()
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -393,7 +403,7 @@ private fun ParticipantCard(
                             onClick = onConfirmPayment,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = MeadowEmerald,
+                                containerColor = MeadowActionGreen,
                                 contentColor = androidx.compose.ui.graphics.Color.White
                             ),
                             modifier = Modifier.testTag("confirm_payment_button_${p.id}")
@@ -404,10 +414,10 @@ private fun ParticipantCard(
                         }
                     }
                     IconButton(onClick = onEdit) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit participant", tint = ForestPrimary)
+                        Icon(Icons.Rounded.Edit, contentDescription = "Edit participant", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = onDelete) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Delete participant", tint = BerryCrimson)
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete participant", tint = adaptiveCrimsonColor())
                     }
                 }
             }
@@ -508,7 +518,7 @@ private fun SettlePaymentSliderDialog(
                             if (isOverMax) {
                                 Text(
                                     "Cannot exceed outstanding balance (${ReportExporter.formatMoney(currency, maxDue)})",
-                                    color = BerryCrimson
+                                    color = adaptiveCrimsonColor()
                                 )
                             } else {
                                 Text("Enter payment amount to record")
@@ -554,7 +564,10 @@ private fun SettlePaymentSliderDialog(
                     }
                 },
                 enabled = reg != null && settledAmount > 0.009 && !isOverMax,
-                colors = ButtonDefaults.buttonColors(containerColor = MeadowEmerald),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MeadowActionGreen,
+                    contentColor = androidx.compose.ui.graphics.Color.White
+                ),
                 modifier = Modifier.testTag("confirm_settle_slider_button")
             ) {
                 Text("Confirm & Settle")
@@ -808,7 +821,7 @@ private fun BulkAddParticipantsDialog(
                 Text(
                     text = "${parsedEntries.size} valid participant(s) detected",
                     style = MaterialTheme.typography.labelSmall,
-                    color = ForestPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
                 OutlinedTextField(
                     value = regDate,

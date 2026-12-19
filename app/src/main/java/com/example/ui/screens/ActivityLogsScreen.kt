@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,8 +30,6 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.components.EmptyMeadowState
 import com.example.ui.components.SearchInputBar
 import com.example.ui.components.StatusPill
-import com.example.ui.theme.ForestDeep
-import com.example.ui.theme.SageSoft
 import com.example.ui.viewmodel.WorkspaceDataState
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -96,9 +95,10 @@ fun ActivityLogsScreen(data: WorkspaceDataState) {
             items(filtered, key = { it.id }) { log ->
                 val dateText = log.createdAt?.toDate()?.let { formatter.format(it) } ?: "Just now"
                 Card(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
@@ -106,7 +106,11 @@ fun ActivityLogsScreen(data: WorkspaceDataState) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            StatusPill(log.actionType.replace("_", " "), SageSoft, ForestDeep)
+                            StatusPill(
+                                label = log.actionType.replace("_", " "),
+                                bg = MaterialTheme.colorScheme.primaryContainer,
+                                fg = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                             Text(
                                 text = dateText,
                                 style = MaterialTheme.typography.labelSmall,

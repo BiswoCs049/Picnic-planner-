@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -32,20 +33,44 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
+private const val UI_PREFS_NAME = "picnic_ui_prefs"
+private const val KEY_DARK_THEME = "dark_theme_enabled"
+private const val KEY_PETAL_RAIN = "petal_rain_enabled"
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val prefs = getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
         setContent {
-            PicnicPlannerTheme {
-                AppContent()
+            var isDarkTheme by remember { mutableStateOf(prefs.getBoolean(KEY_DARK_THEME, true)) }
+            var isPetalRainEnabled by remember { mutableStateOf(prefs.getBoolean(KEY_PETAL_RAIN, true)) }
+
+            PicnicPlannerTheme(darkTheme = isDarkTheme) {
+                AppContent(
+                    isDarkTheme = isDarkTheme,
+                    onToggleDarkTheme = { enabled ->
+                        isDarkTheme = enabled
+                        prefs.edit().putBoolean(KEY_DARK_THEME, enabled).apply()
+                    },
+                    isPetalRainEnabled = isPetalRainEnabled,
+                    onTogglePetalRain = { enabled ->
+                        isPetalRainEnabled = enabled
+                        prefs.edit().putBoolean(KEY_PETAL_RAIN, enabled).apply()
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-fun AppContent() {
+fun AppContent(
+    isDarkTheme: Boolean = true,
+    onToggleDarkTheme: (Boolean) -> Unit = {},
+    isPetalRainEnabled: Boolean = true,
+    onTogglePetalRain: (Boolean) -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
@@ -66,7 +91,11 @@ fun AppContent() {
 
     val user = currentUser
     if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+        AuthScreen(
+            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+            isDarkTheme = isDarkTheme,
+            isPetalRainEnabled = isPetalRainEnabled
+        )
     } else {
         val uid = user.uid
         key(uid) {
@@ -86,7 +115,9 @@ fun AppContent() {
                                 currentUser = null
                             }
                         )
-                    }
+                    },
+                    isDarkTheme = isDarkTheme,
+                    isPetalRainEnabled = isPetalRainEnabled
                 )
             } else {
                 key("${uid}_${activeAdmin.uid}") {
@@ -119,7 +150,11 @@ fun AppContent() {
                                     currentUser = null
                                 }
                             )
-                        }
+                        },
+                        isDarkTheme = isDarkTheme,
+                        onToggleDarkTheme = onToggleDarkTheme,
+                        isPetalRainEnabled = isPetalRainEnabled,
+                        onTogglePetalRain = onTogglePetalRain
                     )
                 }
             }

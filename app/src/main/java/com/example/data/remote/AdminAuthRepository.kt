@@ -111,37 +111,63 @@ class AdminAuthRepository(
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                 )
                 if (session != null) {
-                    val accountSnap = db.collection("admin_accounts").document(session.accountKey).get().await()
-                    val acct = accountSnap.toObject(
-                        AdminAccount::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
+                    val lookupKey = session.accountKey.ifBlank {
+                        if (isBiswo) PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY else ""
+                    }
+                    val acct = if (lookupKey.isNotBlank()) {
+                        db.collection("admin_accounts").document(lookupKey).get().await()
+                            .toObject(AdminAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else null
+
                     if (acct != null && !acct.active && !isBiswo) {
                         return Result.failure(
                             IllegalStateException("Access removed by the Main Super User.")
                         )
                     }
-                    // Ensure master email always holds SUPER_ADMIN privileges
-                    if (isBiswo && !session.isSuperAdmin) {
-                        val upgraded = session.copy(role = AdminRole.SUPER_ADMIN.name)
+
+                    if (isBiswo) {
+                        reclaimSoleSuperAdminOwnership(uid, settings)
+                        val repaired = session.copy(
+                            role = AdminRole.SUPER_ADMIN.name,
+                            username = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
+                            displayName = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME
+                        )
+                        if (!session.isSuperAdmin) {
+                            db.collection("admins").document(uid).update(
+                                mapOf(
+                                    "role" to AdminRole.SUPER_ADMIN.name,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            ).await()
+                        }
+                        return Result.success(repaired)
+                    }
+
+                    // Enforce single super admin rule: all other accounts are standard ADMIN
+                    if (session.isSuperAdmin) {
+                        val downgraded = session.copy(role = AdminRole.ADMIN.name)
                         db.collection("admins").document(uid).update(
                             mapOf(
-                                "role" to AdminRole.SUPER_ADMIN.name,
+                                "role" to AdminRole.ADMIN.name,
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
                         ).await()
-                        return Result.success(upgraded)
+                        return Result.success(downgraded)
                     }
                     return Result.success(session)
                 }
             }
 
-            val cleanDisplay = (user.displayName ?: "").trim()
-                .ifBlank { email.substringBefore('@').ifBlank { if (isBiswo) "Biswo" else "Member" } }
-                .take(80)
+            val cleanDisplay = if (isBiswo) {
+                PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME
+            } else {
+                (user.displayName ?: "").trim()
+                    .ifBlank { email.substringBefore('@').ifBlank { "Member" } }
+                    .take(80)
+            }
 
             val accountKey = if (isBiswo) {
-                PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME
+                PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY
             } else {
                 val emailSlug = normalizeAccountKey(email.substringBefore('@').ifBlank { "user" }).take(20)
                 val uidSuffix = normalizeAccountKey(uid.take(6))
@@ -167,11 +193,18 @@ class AdminAuthRepository(
             val resolvedRole = if (isBiswo) {
                 AdminRole.SUPER_ADMIN.name
             } else {
-                existingAcct?.role?.takeIf { it == AdminRole.ADMIN.name || it == AdminRole.SUPER_ADMIN.name }
-                    ?: AdminRole.ADMIN.name
+                AdminRole.ADMIN.name
             }
-            val resolvedUsername = existingAcct?.username?.ifBlank { accountKey } ?: accountKey
-            val resolvedDisplay = existingAcct?.displayName?.ifBlank { cleanDisplay } ?: cleanDisplay
+            val resolvedUsername = if (isBiswo) {
+                PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME
+            } else {
+                existingAcct?.username?.ifBlank { accountKey } ?: accountKey
+            }
+            val resolvedDisplay = if (isBiswo) {
+                PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME
+            } else {
+                existingAcct?.displayName?.ifBlank { cleanDisplay } ?: cleanDisplay
+            }
 
             val batch = db.batch()
             if (settings == null) {
@@ -259,6 +292,9 @@ class AdminAuthRepository(
             )
 
             batch.commit().await()
+            if (isBiswo) {
+                reclaimSoleSuperAdminOwnership(uid, settings)
+            }
             Result.success(
                 AdminSession(
                     id = uid,
@@ -291,11 +327,15 @@ class AdminAuthRepository(
             val user = auth.currentUser
                 ?: throw IllegalStateException("Google Sign-In is required.")
             val uid = user.uid
+            val email = (user.email ?: "").trim().lowercase()
+            val isBiswo = PicnicFinancialMath.isMasterSuperAdminEmail(email) ||
+                PicnicFinancialMath.isMasterSuperAdmin(email, username)
             val cleanWorkspace = workspaceName.trim()
             val cleanCurrency = currencySymbol.trim().ifBlank { "$" }
-            val cleanUsername = username.trim()
-            val accountKey = normalizeAccountKey(cleanUsername)
-            val cleanDisplay = displayName.trim().ifBlank { cleanUsername }
+            val cleanUsername = if (isBiswo) PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME else username.trim()
+            val accountKey = if (isBiswo) PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY else normalizeAccountKey(cleanUsername)
+            val cleanDisplay = if (isBiswo) PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME else displayName.trim().ifBlank { cleanUsername }
+            val assignedRole = if (isBiswo) AdminRole.SUPER_ADMIN.name else AdminRole.ADMIN.name
 
             require(cleanWorkspace.length in 2..80) { "Workspace name must be 2–80 characters." }
             require(accountKey.length in 3..40) { "Username must be 3–40 letters, digits, _ or -." }
@@ -304,7 +344,6 @@ class AdminAuthRepository(
 
             val hashedKey = PasswordHasher.hashSecret(sharedAuthKey)
             val hashedPassword = PasswordHasher.hashSecret(password)
-            val email = (user.email ?: "").trim().lowercase()
 
             val batch = db.batch()
             val settingsRef = db.collection("settings").document("shared_auth")
@@ -315,7 +354,7 @@ class AdminAuthRepository(
                     "currencySymbol" to cleanCurrency,
                     "sharedKeyHash" to hashedKey.hash,
                     "sharedKeySalt" to hashedKey.salt,
-                    "superAdminUid" to uid,
+                    "superAdminUid" to if (isBiswo) uid else "pending_biswo",
                     "updatedByUid" to uid,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -330,7 +369,7 @@ class AdminAuthRepository(
                     "username" to cleanUsername,
                     "displayName" to cleanDisplay,
                     "email" to email,
-                    "role" to AdminRole.SUPER_ADMIN.name,
+                    "role" to assignedRole,
                     "passwordHash" to hashedPassword.hash,
                     "passwordSalt" to hashedPassword.salt,
                     "active" to true,
@@ -350,7 +389,7 @@ class AdminAuthRepository(
                     "username" to cleanUsername,
                     "displayName" to cleanDisplay,
                     "email" to email,
-                    "role" to AdminRole.SUPER_ADMIN.name,
+                    "role" to assignedRole,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -365,8 +404,8 @@ class AdminAuthRepository(
                     "actionType" to "WORKSPACE_CREATED",
                     "entityType" to "ADMIN",
                     "entityId" to uid,
-                    "summary" to "Workspace '$cleanWorkspace' initialized by Super Admin $cleanUsername",
-                    "details" to "Configured shared authentication key and primary super admin account.",
+                    "summary" to "Workspace '$cleanWorkspace' initialized by $cleanUsername",
+                    "details" to "Configured shared authentication key and primary workspace account.",
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             )
@@ -380,7 +419,7 @@ class AdminAuthRepository(
                     username = cleanUsername,
                     displayName = cleanDisplay,
                     email = email,
-                    role = AdminRole.SUPER_ADMIN.name
+                    role = assignedRole
                 )
             )
         } catch (e: CancellationException) {
@@ -619,7 +658,7 @@ class AdminAuthRepository(
                     "actionType" to "ADMIN_CREATED",
                     "entityType" to "ADMIN",
                     "entityId" to accountKey,
-                    "summary" to "Created ${role.label} account '$cleanUsername'",
+                    "summary" to "Created ${enforcedRole.label} account '$cleanUsername'",
                     "details" to "Display name: ${displayName.trim()}${if (email.isNotBlank()) ", Email: ${email.trim()}" else ""}",
                     "createdAt" to FieldValue.serverTimestamp()
                 )
@@ -639,7 +678,8 @@ class AdminAuthRepository(
         target: AdminAccount,
         active: Boolean
     ): Result<Unit> {
-        val path = "admin_accounts/${target.accountKey}"
+        val docKey = target.accountKey.ifBlank { target.id }
+        val path = "admin_accounts/$docKey"
         return try {
             val uid = requireUserId()
             requireMainSuperAdmin(currentAdmin)
@@ -650,28 +690,43 @@ class AdminAuthRepository(
 
             val batch = db.batch()
             batch.update(
-                db.collection("admin_accounts").document(target.accountKey),
+                db.collection("admin_accounts").document(docKey),
                 mapOf(
                     "active" to active,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
             if (!active && target.linkedUid.isNotBlank()) {
-                batch.delete(db.collection("admins").document(target.linkedUid))
+                val linkedSnap = db.collection("admins").document(target.linkedUid).get().await()
+                if (linkedSnap.exists()) {
+                    batch.delete(linkedSnap.reference)
+                }
             } else if (active && target.linkedUid.isNotBlank()) {
-                batch.set(
-                    db.collection("admins").document(target.linkedUid),
-                    mapOf(
-                        "uid" to target.linkedUid,
-                        "accountKey" to target.accountKey,
-                        "username" to target.username,
-                        "displayName" to target.displayName,
-                        "email" to target.email,
-                        "role" to target.role,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                val linkedRef = db.collection("admins").document(target.linkedUid)
+                val linkedSnap = linkedRef.get().await()
+                if (!linkedSnap.exists()) {
+                    batch.set(
+                        linkedRef,
+                        mapOf(
+                            "uid" to target.linkedUid,
+                            "accountKey" to docKey,
+                            "username" to target.username,
+                            "displayName" to target.displayName,
+                            "email" to target.email,
+                            "role" to AdminRole.ADMIN.name,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                )
+                } else {
+                    batch.update(
+                        linkedRef,
+                        mapOf(
+                            "role" to AdminRole.ADMIN.name,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
             }
             batch.set(
                 db.collection("activity_logs").document(UUID.randomUUID().toString()),
@@ -680,7 +735,7 @@ class AdminAuthRepository(
                     "adminUsername" to currentAdmin.username,
                     "actionType" to if (active) "ADMIN_ACTIVATED" else "ADMIN_DEACTIVATED",
                     "entityType" to "ADMIN",
-                    "entityId" to target.accountKey,
+                    "entityId" to docKey,
                     "summary" to "${if (active) "Activated" else "Deactivated"} admin '${target.username}'",
                     "details" to "Role: ${target.roleEnum.label}",
                     "createdAt" to FieldValue.serverTimestamp()
@@ -700,7 +755,8 @@ class AdminAuthRepository(
         currentAdmin: AdminSession,
         target: AdminAccount
     ): Result<Unit> {
-        val path = "admin_accounts/${target.accountKey}"
+        val docKey = target.accountKey.ifBlank { target.id }
+        val path = "admin_accounts/$docKey"
         return try {
             val uid = requireUserId()
             requireMainSuperAdmin(currentAdmin)
@@ -710,9 +766,24 @@ class AdminAuthRepository(
             }
 
             val batch = db.batch()
-            batch.delete(db.collection("admin_accounts").document(target.accountKey))
-            if (target.linkedUid.isNotBlank()) {
-                batch.delete(db.collection("admins").document(target.linkedUid))
+            val acctSnap = db.collection("admin_accounts").document(docKey).get().await()
+            if (acctSnap.exists()) {
+                batch.delete(acctSnap.reference)
+            }
+            val deletedAdminIds = mutableSetOf<String>()
+            if (target.linkedUid.isNotBlank() && target.linkedUid != uid) {
+                val linkedSnap = db.collection("admins").document(target.linkedUid).get().await()
+                if (linkedSnap.exists()) {
+                    batch.delete(linkedSnap.reference)
+                    deletedAdminIds.add(linkedSnap.id)
+                }
+            }
+            // Also sweep any orphaned admins docs matching this accountKey so deactivated or stale sessions never block removal
+            val matchingAdmins = db.collection("admins").whereEqualTo("accountKey", docKey).get().await()
+            matchingAdmins.documents.forEach { doc ->
+                if (doc.id != uid && deletedAdminIds.add(doc.id)) {
+                    batch.delete(doc.reference)
+                }
             }
             batch.set(
                 db.collection("activity_logs").document(UUID.randomUUID().toString()),
@@ -721,7 +792,7 @@ class AdminAuthRepository(
                     "adminUsername" to currentAdmin.username,
                     "actionType" to "ADMIN_DELETED",
                     "entityType" to "ADMIN",
-                    "entityId" to target.accountKey,
+                    "entityId" to docKey,
                     "summary" to "Deleted admin account '${target.username}'",
                     "details" to "Removed admin credentials and session mapping.",
                     "createdAt" to FieldValue.serverTimestamp()
@@ -734,6 +805,76 @@ class AdminAuthRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
+        }
+    }
+
+    private suspend fun reclaimSoleSuperAdminOwnership(biswoUid: String, currentSettings: SharedAuthSettings?) {
+        try {
+            if (currentSettings != null && currentSettings.superAdminUid != biswoUid) {
+                db.collection("settings").document("shared_auth").update(
+                    mapOf(
+                        "superAdminUid" to biswoUid,
+                        "updatedByUid" to biswoUid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            val accountsSnap = db.collection("admin_accounts").get().await()
+            val adminsSnap = db.collection("admins").get().await()
+            val batch = db.batch()
+            var hasWrites = false
+
+            accountsSnap.documents.forEach { doc ->
+                val acct = doc.toObject(AdminAccount::class.java) ?: return@forEach
+                val key = acct.accountKey.ifBlank { doc.id }
+                if (PicnicFinancialMath.isMasterSuperAdmin(acct.email, acct.username, key)) {
+                    return@forEach
+                }
+                val slug = (acct.username + key + acct.displayName + acct.email).lowercase().replace(Regex("[^a-z0-9]"), "")
+                if (slug.contains("alokkumar") && acct.linkedUid != biswoUid) {
+                    batch.delete(doc.reference)
+                    hasWrites = true
+                } else if (acct.role == AdminRole.SUPER_ADMIN.name) {
+                    batch.update(
+                        doc.reference,
+                        mapOf(
+                            "role" to AdminRole.ADMIN.name,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    hasWrites = true
+                }
+            }
+
+            adminsSnap.documents.forEach { doc ->
+                if (doc.id == biswoUid) return@forEach
+                val sess = doc.toObject(AdminSession::class.java) ?: return@forEach
+                if (PicnicFinancialMath.isMasterSuperAdmin(sess.email, sess.username, sess.accountKey)) {
+                    return@forEach
+                }
+                val slug = (sess.username + sess.accountKey + sess.displayName + sess.email).lowercase().replace(Regex("[^a-z0-9]"), "")
+                if (slug.contains("alokkumar")) {
+                    batch.delete(doc.reference)
+                    hasWrites = true
+                } else if (sess.role == AdminRole.SUPER_ADMIN.name) {
+                    batch.update(
+                        doc.reference,
+                        mapOf(
+                            "role" to AdminRole.ADMIN.name,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    hasWrites = true
+                }
+            }
+
+            if (hasWrites) {
+                batch.commit().await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "admin_accounts")
         }
     }
 

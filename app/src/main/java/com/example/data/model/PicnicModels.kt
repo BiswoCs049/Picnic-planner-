@@ -122,14 +122,14 @@ data class AdminAccount(
     val effectiveDisplayName: String
         get() {
             if (PicnicFinancialMath.isMasterSuperAdmin(email, username, accountKey)) {
-                return "biswo.py"
+                return PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME
             }
             return displayName.ifBlank { username }
         }
     val effectiveUsername: String
         get() {
             if (PicnicFinancialMath.isMasterSuperAdmin(email, username, accountKey)) {
-                return "biswo.py"
+                return PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME
             }
             return username
         }
@@ -152,6 +152,18 @@ data class AdminSession(
     val isSuperAdmin: Boolean get() = roleEnum == AdminRole.SUPER_ADMIN
     val isMainSuperAdmin: Boolean
         get() = isSuperAdmin && (PicnicFinancialMath.isMasterSuperAdmin(email, username, accountKey) || accountKey.isBlank() || accountKey == "super_dummy" || accountKey == "superadmin")
+    val effectiveUsername: String
+        get() = if (PicnicFinancialMath.isMasterSuperAdmin(email, username, accountKey)) {
+            PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME
+        } else {
+            username
+        }
+    val effectiveDisplayName: String
+        get() = if (PicnicFinancialMath.isMasterSuperAdmin(email, username, accountKey)) {
+            PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME
+        } else {
+            displayName.ifBlank { username }
+        }
 }
 
 @Keep
@@ -337,6 +349,7 @@ data class RecalculatedRegistration(
 
 object PicnicFinancialMath {
     const val MASTER_SUPER_ADMIN_EMAIL = "biswoprakash337@gmail.com"
+    const val MASTER_SUPER_ADMIN_ACCOUNT_KEY = "biswo"
     const val MASTER_SUPER_ADMIN_USERNAME = "biswo.py"
     const val MASTER_SUPER_ADMIN_ALIAS = "biswo1234"
     const val MASTER_AUTH_KEY = "123456"
@@ -348,14 +361,20 @@ object PicnicFinancialMath {
         if (isMasterSuperAdminEmail(email)) return true
         val normUser = normalizeAccountKey(username)
         val normKey = normalizeAccountKey(accountKey)
-        return normUser == "biswo" ||
+        return normUser == MASTER_SUPER_ADMIN_ACCOUNT_KEY ||
             normUser == "biswopy" ||
             normUser == normalizeAccountKey(MASTER_SUPER_ADMIN_USERNAME) ||
             normUser == MASTER_SUPER_ADMIN_ALIAS ||
-            normKey == "biswo" ||
+            normKey == MASTER_SUPER_ADMIN_ACCOUNT_KEY ||
             normKey == "biswopy" ||
             normKey == normalizeAccountKey(MASTER_SUPER_ADMIN_USERNAME) ||
             normKey == MASTER_SUPER_ADMIN_ALIAS
+    }
+
+    fun isLegacyExtraSuperAdmin(accountKey: String, username: String, email: String, role: String): Boolean {
+        if (isMasterSuperAdmin(email, username, accountKey)) return false
+        val slug = (username + accountKey).lowercase().replace(Regex("[^a-z0-9]"), "")
+        return slug.contains("alokkumar") || role == AdminRole.SUPER_ADMIN.name
     }
 
     fun canManageAdmins(currentAdmin: AdminSession, workspaceSuperAdminUid: String?): Boolean {

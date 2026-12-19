@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,9 +68,8 @@ import com.example.ui.components.EmptyMeadowState
 import com.example.ui.components.PaymentStatusBadge
 import com.example.ui.components.PicnicStatusBadge
 import com.example.ui.components.SearchInputBar
-import com.example.ui.theme.BerryCrimson
-import com.example.ui.theme.ForestPrimary
-import com.example.ui.theme.MeadowEmerald
+import com.example.ui.theme.adaptiveCrimsonColor
+import com.example.ui.theme.adaptiveEmeraldColor
 import com.example.ui.viewmodel.WorkspaceDataState
 import com.example.util.ReportExporter
 import java.text.SimpleDateFormat
@@ -110,13 +110,15 @@ fun PicnicPlansScreen(
         item {
             Button(
                 onClick = { showCreateDialog = true },
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(48.dp)
                     .testTag("add_picnic_plan_button")
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Create Picnic Plan")
+                Text("Create Picnic Plan", fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -244,7 +246,8 @@ private fun PicnicPlanCard(
             .testTag("plan_card_${p.id}"),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -253,7 +256,7 @@ private fun PicnicPlanCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(p.name, style = MaterialTheme.typography.titleMedium)
+                    Text(p.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
                         text = "${p.picnicDate} • ${p.destination}",
                         style = MaterialTheme.typography.bodySmall,
@@ -263,30 +266,38 @@ private fun PicnicPlanCard(
                 PicnicStatusBadge(p.statusEnum)
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    "Collected: ${ReportExporter.formatMoney(currency, summary.totalCollected)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MeadowEmerald,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    "Expenses: ${ReportExporter.formatMoney(currency, summary.totalExpenses)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = BerryCrimson
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "Collected: ${ReportExporter.formatMoney(currency, summary.totalCollected)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = adaptiveEmeraldColor(),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "Expenses: ${ReportExporter.formatMoney(currency, summary.totalExpenses)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = adaptiveCrimsonColor(),
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
 
             LinearProgressIndicator(
                 progress = { budgetRatio },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)),
-                color = ForestPrimary
+                    .height(7.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
             )
 
             Row(
@@ -303,16 +314,16 @@ private fun PicnicPlanCard(
                     Text(
                         "Net Fund: ${ReportExporter.formatMoney(currency, summary.remainingFund)} • Budget: ${ReportExporter.formatMoney(currency, p.estimatedBudget)}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ForestPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 Row {
                     IconButton(onClick = onEdit) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit plan", tint = ForestPrimary)
+                        Icon(Icons.Rounded.Edit, contentDescription = "Edit plan", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = onDelete) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Delete plan", tint = BerryCrimson)
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete plan", tint = adaptiveCrimsonColor())
                     }
                 }
             }
@@ -561,10 +572,10 @@ private fun PicnicPlanDetailDialog(
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Estimated Budget: ${ReportExporter.formatMoney(currency, p.estimatedBudget)}", style = MaterialTheme.typography.bodySmall)
                         Text("Total Payable: ${ReportExporter.formatMoney(currency, summary.totalPayable)}", style = MaterialTheme.typography.bodySmall)
-                        Text("Total Collected: ${ReportExporter.formatMoney(currency, summary.totalCollected)}", style = MaterialTheme.typography.bodySmall, color = MeadowEmerald, fontWeight = FontWeight.SemiBold)
-                        Text("Total Pending: ${ReportExporter.formatMoney(currency, summary.totalPending)}", style = MaterialTheme.typography.bodySmall, color = BerryCrimson)
+                        Text("Total Collected: ${ReportExporter.formatMoney(currency, summary.totalCollected)}", style = MaterialTheme.typography.bodySmall, color = adaptiveEmeraldColor(), fontWeight = FontWeight.SemiBold)
+                        Text("Total Pending: ${ReportExporter.formatMoney(currency, summary.totalPending)}", style = MaterialTheme.typography.bodySmall, color = adaptiveCrimsonColor())
                         Text("Total Expenses: ${ReportExporter.formatMoney(currency, summary.totalExpenses)}", style = MaterialTheme.typography.bodySmall)
-                        Text("Net Remaining Fund: ${ReportExporter.formatMoney(currency, summary.remainingFund)}", style = MaterialTheme.typography.titleSmall, color = ForestPrimary)
+                        Text("Net Remaining Fund: ${ReportExporter.formatMoney(currency, summary.remainingFund)}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
 
@@ -618,7 +629,7 @@ private fun DetailLine(
     value: String
 ) {
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = ForestPrimary)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
         Column {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.bodySmall)

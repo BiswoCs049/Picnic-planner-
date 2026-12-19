@@ -537,4 +537,36 @@ class PicnicScreensRobolectricTest {
         assertEquals("NewSharedKey99", rotatedKey)
         assertTrue(logoutRequested)
     }
+
+    @Test
+    fun `settings screen toggles dark theme and subtle lavender petal rain controls`() {
+        val state = sampleWorkspaceState()
+        var darkThemeEnabled = true
+        var petalRainEnabled = true
+
+        composeRule.setContent {
+            PicnicPlannerTheme(darkTheme = darkThemeEnabled) {
+                SettingsScreen(
+                    data = state,
+                    currentAdmin = regularAdminSession(),
+                    onUpdateSettings = { _, _, _ -> },
+                    onSeedSampleData = {},
+                    onFeedback = {},
+                    onRequestLogout = {},
+                    isDarkTheme = darkThemeEnabled,
+                    onToggleDarkTheme = { darkThemeEnabled = it },
+                    isPetalRainEnabled = petalRainEnabled,
+                    onTogglePetalRain = { petalRainEnabled = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("theme_mode_switch").performClick()
+        composeRule.onNodeWithTag("petal_rain_switch").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(false, darkThemeEnabled)
+        assertEquals(false, petalRainEnabled)
+    }
 }

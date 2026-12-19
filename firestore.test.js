@@ -1270,3 +1270,141 @@ test("Admins can only update or delete their own created records; cross-admin ta
   );
   await assertSucceeds(aliceDb.collection("picnic_plans").doc("plan_admin1").delete());
 });
+
+test("Kotlin repository query parity & Biswo sole Super Admin purge of legacy AlokKumar", async () => {
+  const BISWO_UID = "biswo_uid_sole_999";
+  const ALOK_UID = "alok_legacy_uid_000";
+  const DUMMY_ADMIN_UID = "dummy_admin_uid_777";
+
+  const biswoDb = testEnv
+    .authenticatedContext(BISWO_UID, {
+      email: "biswoprakash337@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+
+  const dummyAdminDb = testEnv
+    .authenticatedContext(DUMMY_ADMIN_UID, {
+      email: "Admin.Dummy@Example.com",
+      email_verified: true,
+    })
+    .firestore();
+
+  const alokDb = testEnv
+    .authenticatedContext(ALOK_UID, {
+      email: "alokkumar@example.com",
+      email_verified: true,
+    })
+    .firestore();
+
+  // Seed legacy AlokKumar SUPER_ADMIN and dummy admin with Rules Disabled
+  const ts = pastDate(10000);
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const adminDb = context.firestore();
+    await adminDb.collection("settings").doc("shared_auth").set({
+      workspaceName: "Meadow Picnic Club",
+      currencySymbol: "$",
+      sharedKeyHash: "hash1234567890123456789012345678",
+      sharedKeySalt: "salt12345678",
+      superAdminUid: BISWO_UID,
+      updatedByUid: BISWO_UID,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await adminDb.collection("admin_accounts").doc("biswo").set({
+      accountKey: "biswo",
+      username: "biswo.py",
+      displayName: "biswo.py",
+      email: "biswoprakash337@gmail.com",
+      role: "SUPER_ADMIN",
+      passwordHash: "hash1234567890123456789012345678",
+      passwordSalt: "salt12345678",
+      active: true,
+      linkedUid: BISWO_UID,
+      createdByUsername: "biswo.py",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await adminDb.collection("admins").doc(BISWO_UID).set({
+      uid: BISWO_UID,
+      accountKey: "biswo",
+      username: "biswo.py",
+      displayName: "biswo.py",
+      email: "biswoprakash337@gmail.com",
+      role: "SUPER_ADMIN",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await adminDb.collection("admin_accounts").doc("alokkumar").set({
+      accountKey: "alokkumar",
+      username: "AlokKumar",
+      displayName: "AlokKumar",
+      email: "alokkumar@example.com",
+      role: "SUPER_ADMIN",
+      passwordHash: "hash1234567890123456789012345678",
+      passwordSalt: "salt12345678",
+      active: true,
+      linkedUid: ALOK_UID,
+      createdByUsername: "AlokKumar",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await adminDb.collection("admins").doc(ALOK_UID).set({
+      uid: ALOK_UID,
+      accountKey: "alokkumar",
+      username: "AlokKumar",
+      displayName: "AlokKumar",
+      email: "alokkumar@example.com",
+      role: "SUPER_ADMIN",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await adminDb.collection("admin_accounts").doc("dummy_admin").set({
+      accountKey: "dummy_admin",
+      username: "dummy_admin",
+      displayName: "Dummy Admin",
+      email: "admin.dummy@example.com",
+      role: "ADMIN",
+      passwordHash: "hash1234567890123456789012345678",
+      passwordSalt: "salt12345678",
+      active: true,
+      linkedUid: DUMMY_ADMIN_UID,
+      createdByUsername: "biswo.py",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await adminDb.collection("admins").doc(DUMMY_ADMIN_UID).set({
+      uid: DUMMY_ADMIN_UID,
+      accountKey: "dummy_admin",
+      username: "dummy_admin",
+      displayName: "Dummy Admin",
+      email: "admin.dummy@example.com",
+      role: "ADMIN",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  // Legacy AlokKumar cannot delete Biswo or manage settings
+  await assertFails(alokDb.collection("admin_accounts").doc("biswo").delete());
+  await assertFails(
+    alokDb.collection("settings").doc("shared_auth").update({
+      workspaceName: "Alok Hijack",
+      updatedByUid: ALOK_UID,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Biswo deletes legacy AlokKumar cleanly
+  await assertSucceeds(biswoDb.collection("admins").doc(ALOK_UID).delete());
+  await assertSucceeds(biswoDb.collection("admin_accounts").doc("alokkumar").delete());
+
+  // Kotlin repository query filters succeed for Admin.Dummy@Example.com
+  await assertSucceeds(dummyAdminDb.collection("picnic_plans").where("archived", "==", false).get());
+  await assertSucceeds(dummyAdminDb.collection("participants").where("archived", "==", false).get());
+  await assertSucceeds(dummyAdminDb.collection("picnic_participants").where("active", "==", true).get());
+  await assertSucceeds(dummyAdminDb.collection("payments").where("voided", "==", false).limit(100).get());
+  await assertSucceeds(dummyAdminDb.collection("expenses").limit(100).get());
+  await assertSucceeds(dummyAdminDb.collection("activity_logs").orderBy("createdAt", "desc").limit(100).get());
+});
+

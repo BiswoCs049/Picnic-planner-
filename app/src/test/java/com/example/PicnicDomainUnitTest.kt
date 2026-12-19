@@ -315,4 +315,73 @@ class PicnicDomainUnitTest {
         assertEquals(30.0, stateAfter.dashboard.totalExpenses, 0.001)
         assertEquals(45.0, stateAfter.dashboard.remainingBalance, 0.001)
     }
+
+    @Test
+    fun `sole super admin biswo_py uses valid firestore accountKey and flags legacy AlokKumar`() {
+        assertEquals("biswo", PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY)
+        assertEquals("biswo.py", PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME)
+        assertTrue(Regex("^[a-z0-9_\\-]+$").matches(PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY))
+
+        val biswoSession = AdminSession(
+            uid = "uid_biswo",
+            accountKey = "biswo",
+            username = "biswo1234",
+            displayName = "Chief Organizer",
+            email = "BiswoPrakash337@Gmail.com",
+            role = AdminRole.SUPER_ADMIN.name
+        )
+        assertTrue(biswoSession.isMainSuperAdmin)
+        assertEquals("biswo.py", biswoSession.effectiveUsername)
+        assertEquals("biswo.py", biswoSession.effectiveDisplayName)
+
+        val dummyAdminSession = AdminSession(
+            uid = "uid_dummy",
+            accountKey = "dummy_admin",
+            username = "dummy_admin",
+            displayName = "Dummy Admin",
+            email = "admin.dummy@example.com",
+            role = AdminRole.ADMIN.name
+        )
+        assertFalse(dummyAdminSession.isMainSuperAdmin)
+        assertEquals("dummy_admin", dummyAdminSession.effectiveUsername)
+
+        val alokAccount = AdminAccount(
+            accountKey = "alokkumar",
+            username = "AlokKumar",
+            displayName = "Alok Kumar",
+            email = "alok.dummy@example.com",
+            role = AdminRole.SUPER_ADMIN.name
+        )
+        assertTrue(
+            PicnicFinancialMath.isLegacyExtraSuperAdmin(
+                alokAccount.accountKey,
+                alokAccount.username,
+                alokAccount.email,
+                alokAccount.role
+            )
+        )
+        assertEquals(AdminRole.ADMIN, alokAccount.roleEnum)
+
+        assertFalse(
+            PicnicFinancialMath.isLegacyExtraSuperAdmin(
+                "biswo",
+                "biswo.py",
+                "biswoprakash337@gmail.com",
+                AdminRole.SUPER_ADMIN.name
+            )
+        )
+    }
+
+    @Test
+    fun `obsidian violet picture palette tokens preserve strong contrast and exact hues`() {
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF0B0714), com.example.ui.theme.DarkForestBg)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF161028), com.example.ui.theme.DarkForestSurface)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF281154), com.example.ui.theme.ForestDeep)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF8B3DFF), com.example.ui.theme.ForestPrimary)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFC08CFF), com.example.ui.theme.SageMedium)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFF7F6FC), com.example.ui.theme.DarkForestText)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFEDE4FF), com.example.ui.theme.SageSoft)
+    }
 }
+
+

@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -40,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -76,10 +79,15 @@ import com.example.ui.theme.HarvestAmber
 import com.example.ui.theme.HarvestAmberContainer
 import com.example.ui.theme.MeadowEmerald
 import com.example.ui.theme.MeadowEmeraldContainer
+import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.SageMedium
 import com.example.ui.theme.SageSoft
 import com.example.ui.theme.SkySlate
 import com.example.ui.theme.SkySlateContainer
+import com.example.ui.theme.adaptiveAmberColor
+import com.example.ui.theme.adaptiveEmeraldColor
+import com.example.ui.theme.adaptiveSkyColor
+import com.example.ui.theme.isPicnicDarkTheme
 import com.example.util.ReportExporter
 
 @Composable
@@ -94,9 +102,10 @@ fun KpiMetricCard(
 ) {
     Card(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -117,15 +126,16 @@ fun KpiMetricCard(
                 )
                 Surface(
                     color = accentColor.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.size(34.dp)
+                    shape = RoundedCornerShape(11.dp),
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)),
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
                             tint = accentColor,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                 }
@@ -173,7 +183,7 @@ fun PicnicStatusBadge(status: PicnicStatus, modifier: Modifier = Modifier) {
 @Composable
 fun AdminRoleBadge(role: AdminRole, modifier: Modifier = Modifier) {
     val (bg, fg) = when (role) {
-        AdminRole.SUPER_ADMIN -> ForestPrimary to Color.White
+        AdminRole.SUPER_ADMIN -> ForestDeep to RoyalGold
         AdminRole.ADMIN -> SageSoft to ForestDeep
     }
     StatusPill(label = role.label, bg = bg, fg = fg, modifier = modifier)
@@ -199,6 +209,7 @@ fun StatusPill(
     Surface(
         color = bg,
         shape = RoundedCornerShape(50),
+        border = BorderStroke(0.75.dp, fg.copy(alpha = 0.22f)),
         modifier = modifier
     ) {
         Text(
@@ -223,7 +234,7 @@ fun SearchInputBar(
         value = query,
         onValueChange = onQueryChange,
         placeholder = { Text(placeholder) },
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         trailingIcon = {
             if (query.isNotEmpty()) {
                 IconButton(onClick = { onQueryChange("") }) {
@@ -232,7 +243,13 @@ fun SearchInputBar(
             }
         },
         singleLine = true,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+        ),
         modifier = modifier
             .fillMaxWidth()
             .testTag(testTag)
@@ -256,13 +273,14 @@ fun CollectionProgressChartCard(
         label = "collectionSweep"
     )
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val activeColor = ForestPrimary
+    val activeColor = MaterialTheme.colorScheme.primary
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -291,7 +309,7 @@ fun CollectionProgressChartCard(
                             style = Stroke(width = stroke, cap = StrokeCap.Round)
                         )
                         drawArc(
-                            color = activeColor,
+                            brush = Brush.sweepGradient(listOf(activeColor, SageMedium, activeColor)),
                             startAngle = -90f,
                             sweepAngle = animatedSweep,
                             useCenter = false,
@@ -303,7 +321,7 @@ fun CollectionProgressChartCard(
                             text = "${(ratio * 100).toInt()}%",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = ForestPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Text(
                             text = "Collected",
@@ -334,11 +352,16 @@ fun CollectionProgressChartCard(
 
 @Composable
 private fun LegendChip(text: String, bg: Color, fg: Color) {
-    Surface(color = bg, shape = RoundedCornerShape(8.dp)) {
+    Surface(
+        color = bg,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(0.75.dp, fg.copy(alpha = 0.25f))
+    ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
             color = fg,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
         )
     }
@@ -353,18 +376,19 @@ fun ExpenseBreakdownChartCard(
 ) {
     val palette = listOf(
         ForestPrimary,
-        SageMedium,
-        HarvestAmber,
-        SkySlate,
-        Color(0xFF7C3AED),
-        Color(0xFF64748B)
+        MaterialTheme.colorScheme.secondary,
+        adaptiveSkyColor(),
+        adaptiveAmberColor(),
+        adaptiveEmeraldColor(),
+        if (isPicnicDarkTheme()) Color(0xFFD8D2EA) else Color(0xFF7C3AED)
     )
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
@@ -379,7 +403,8 @@ fun ExpenseBreakdownChartCard(
                 Text(
                     text = ReportExporter.formatMoney(currency, totalExpenses),
                     style = MaterialTheme.typography.titleSmall,
-                    color = HarvestAmber
+                    color = adaptiveAmberColor(),
+                    fontWeight = FontWeight.Bold
                 )
             }
 
@@ -450,8 +475,10 @@ fun EmptyMeadowState(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
     ) {
         Column(
             modifier = Modifier
@@ -483,6 +510,7 @@ fun EmptyMeadowState(
             if (actionLabel != null && onAction != null) {
                 Button(
                     onClick = onAction,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("empty_state_action_button")
                 ) {
                     Text(actionLabel)
@@ -507,7 +535,7 @@ fun ConfirmActionDialog(
             Icon(
                 imageVector = Icons.Rounded.WarningAmber,
                 contentDescription = null,
-                tint = if (isDestructive) MaterialTheme.colorScheme.error else ForestPrimary
+                tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
             )
         },
         title = { Text(title) },
@@ -516,7 +544,8 @@ fun ConfirmActionDialog(
             Button(
                 onClick = onConfirm,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isDestructive) MaterialTheme.colorScheme.error else ForestPrimary
+                    containerColor = if (isDestructive) MaterialTheme.colorScheme.error else ForestPrimary,
+                    contentColor = if (isDestructive) MaterialTheme.colorScheme.onError else Color.White
                 ),
                 modifier = Modifier.testTag("confirm_dialog_button")
             ) {
@@ -560,7 +589,7 @@ fun PaymentReceiptDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, tint = ForestPrimary) },
+        icon = { Icon(Icons.AutoMirrored.Rounded.ReceiptLong, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Payment Receipt")
@@ -578,7 +607,8 @@ fun PaymentReceiptDialog(
             ) {
                 Surface(
                     color = MeadowEmeraldContainer,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MeadowEmerald.copy(alpha = 0.25f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(

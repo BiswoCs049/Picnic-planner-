@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="forest_deep">#FF1B4332</color>
-    <color name="forest_primary">#FF2D6A4F</color>
-    <color name="sage_soft">#FFD8F3DC</color>
-    <color name="cream_bg">#FFFAF7F0</color>
+    <color name="forest_deep">#FF281154</color>
+    <color name="forest_primary">#FF8B3DFF</color>
+    <color name="sage_soft">#FFEDE4FF</color>
+    <color name="cream_bg">#FF0B0714</color>
     <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="white">#FFF7F6FC</color>
 </resources>

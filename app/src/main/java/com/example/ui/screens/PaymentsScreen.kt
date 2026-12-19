@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -66,6 +67,8 @@ import com.example.ui.theme.HarvestAmber
 import com.example.ui.theme.HarvestAmberContainer
 import com.example.ui.theme.MeadowEmerald
 import com.example.ui.theme.MeadowEmeraldContainer
+import com.example.ui.theme.adaptiveCrimsonColor
+import com.example.ui.theme.adaptiveEmeraldColor
 import com.example.ui.viewmodel.WorkspaceDataState
 import com.example.util.ReportExporter
 import java.text.SimpleDateFormat
@@ -116,7 +119,8 @@ fun PaymentsScreen(
         item {
             Surface(
                 color = MeadowEmeraldContainer,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, MeadowEmerald.copy(alpha = 0.28f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -150,13 +154,15 @@ fun PaymentsScreen(
             Button(
                 onClick = { showRecordDialog = true },
                 enabled = activeRegs.isNotEmpty(),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(48.dp)
                     .testTag("record_payment_button")
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(if (activeRegs.isEmpty()) "Enroll Participants First" else "Record New Payment")
+                Text(if (activeRegs.isEmpty()) "Enroll Participants First" else "Record New Payment", fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -292,9 +298,10 @@ private fun PaymentCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("payment_card_${payment.id}"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -303,7 +310,7 @@ private fun PaymentCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(payment.participantName, style = MaterialTheme.typography.titleMedium)
+                    Text(payment.participantName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
                         "${payment.transactionCode} • ${payment.picnicPlanName}",
                         style = MaterialTheme.typography.labelSmall,
@@ -313,7 +320,7 @@ private fun PaymentCard(
                 Text(
                     text = "+${ReportExporter.formatMoney(currency, payment.amount)}",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MeadowEmerald,
+                    color = adaptiveEmeraldColor(),
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -350,10 +357,10 @@ private fun PaymentCard(
                     Text("Receipt")
                 }
                 IconButton(onClick = onEdit) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "Edit payment", tint = ForestPrimary)
+                    Icon(Icons.Rounded.Edit, contentDescription = "Edit payment", tint = MaterialTheme.colorScheme.primary)
                 }
                 IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete payment", tint = BerryCrimson)
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete payment", tint = adaptiveCrimsonColor())
                 }
             }
         }
