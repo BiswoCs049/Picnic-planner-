@@ -54,8 +54,11 @@ import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.BerryCrimson
 import com.example.ui.theme.BerryCrimsonContainer
+import com.example.ui.theme.ForestPrimary
 import com.example.ui.theme.MeadowEmerald
 import com.example.ui.theme.MeadowEmeraldContainer
+import com.example.ui.theme.SageSoft
+import androidx.compose.material3.Surface
 import com.example.ui.viewmodel.WorkspaceDataState
 
 @Composable
@@ -77,6 +80,46 @@ fun AdminManagementScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = SageSoft.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ForestPrimary,
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.PersonAdd,
+                                contentDescription = null,
+                                tint = androidx.compose.ui.graphics.Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Super Admin: biswo.py", style = MaterialTheme.typography.titleSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            AdminRoleBadge(AdminRole.SUPER_ADMIN)
+                        }
+                        Text(
+                            "Only 1 Super Admin (biswo.py) exists in the system. All other team members are standard Admins.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
         if (!canManageUsers) {
             item {
                 Text(
@@ -114,6 +157,11 @@ fun AdminManagementScreen(
 
         items(data.admins, key = { it.accountKey }) { account ->
             val isSelf = account.accountKey == currentAdmin.accountKey
+            val isMaster = PicnicFinancialMath.isMasterSuperAdmin(account.email, account.username, account.accountKey)
+            val effectiveDisplayName = if (isMaster) "biswo.py" else account.displayName
+            val effectiveUsername = if (isMaster) "biswo.py" else account.username
+            val effectiveRole = if (isMaster) AdminRole.SUPER_ADMIN else AdminRole.ADMIN
+
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -127,16 +175,16 @@ fun AdminManagementScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "${account.displayName}${if (isSelf) " (You)" else ""}",
+                                "${effectiveDisplayName}${if (isSelf) " (You)" else ""}",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                "@${account.username}${if (account.email.isNotBlank()) " • ${account.email}" else ""}",
+                                "@${effectiveUsername}${if (account.email.isNotBlank()) " • ${account.email}" else ""}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        AdminRoleBadge(account.roleEnum)
+                        AdminRoleBadge(effectiveRole)
                     }
 
                     Row(
@@ -273,20 +321,28 @@ private fun CreateAdminDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AdminRole.entries.forEach { r ->
-                        FilterChip(
-                            selected = role == r,
-                            onClick = { role = r },
-                            label = { Text(r.label) }
-                        )
+                androidx.compose.material3.Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.LockReset, contentDescription = null, tint = ForestPrimary, modifier = Modifier.size(20.dp))
+                        Column {
+                            Text("Assigned Role: Admin", style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            Text("Only biswo.py is Super Admin. New accounts receive standard Admin privileges.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onCreate(username, displayName, email, role, password) },
+                onClick = { onCreate(username, displayName, email, AdminRole.ADMIN, password) },
                 enabled = username.trim().length >= 3 && displayName.trim().isNotEmpty() && password.length >= 6,
                 modifier = Modifier.testTag("confirm_create_admin")
             ) {

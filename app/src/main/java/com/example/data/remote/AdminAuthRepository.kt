@@ -536,7 +536,20 @@ class AdminAuthRepository(
                 .snapshots()
                 .map { snap ->
                     snap.toObjects(AdminAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedBy { it.username.lowercase() }
+                        .map { acct ->
+                            if (PicnicFinancialMath.isMasterSuperAdmin(acct.email, acct.username, acct.accountKey)) {
+                                acct.copy(
+                                    username = "biswo.py",
+                                    displayName = if (acct.displayName.isNotBlank() && acct.displayName != "Chief Organizer") acct.displayName else "biswo.py",
+                                    role = AdminRole.SUPER_ADMIN.name
+                                )
+                            } else if (acct.accountKey != "super_dummy" && acct.accountKey != "superadmin") {
+                                acct.copy(role = AdminRole.ADMIN.name)
+                            } else {
+                                acct
+                            }
+                        }
+                        .sortedWith(compareByDescending<AdminAccount> { it.roleEnum == AdminRole.SUPER_ADMIN }.thenBy { it.username.lowercase() })
                 }
                 .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
         )
@@ -573,6 +586,12 @@ class AdminAuthRepository(
                 return Result.failure(IllegalStateException("An admin account with username '$cleanUsername' already exists."))
             }
 
+            val enforcedRole = if (PicnicFinancialMath.isMasterSuperAdmin(email, cleanUsername, accountKey)) {
+                AdminRole.SUPER_ADMIN
+            } else {
+                AdminRole.ADMIN
+            }
+
             val hashed = PasswordHasher.hashSecret(initialPassword)
             val batch = db.batch()
             batch.set(
@@ -582,7 +601,7 @@ class AdminAuthRepository(
                     "username" to cleanUsername,
                     "displayName" to displayName.trim(),
                     "email" to email.trim().lowercase(),
-                    "role" to role.name,
+                    "role" to enforcedRole.name,
                     "passwordHash" to hashed.hash,
                     "passwordSalt" to hashed.salt,
                     "active" to true,

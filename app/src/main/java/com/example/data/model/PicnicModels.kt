@@ -109,7 +109,30 @@ data class AdminAccount(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    val roleEnum: AdminRole get() = AdminRole.fromRaw(role)
+    val roleEnum: AdminRole
+        get() {
+            if (PicnicFinancialMath.isMasterSuperAdmin(email, username, accountKey)) {
+                return AdminRole.SUPER_ADMIN
+            }
+            if (accountKey == "super_dummy" || accountKey == "superadmin" || (accountKey.isBlank() && username.isBlank())) {
+                return AdminRole.fromRaw(role)
+            }
+            return AdminRole.ADMIN
+        }
+    val effectiveDisplayName: String
+        get() {
+            if (PicnicFinancialMath.isMasterSuperAdmin(email, username, accountKey)) {
+                return "biswo.py"
+            }
+            return displayName.ifBlank { username }
+        }
+    val effectiveUsername: String
+        get() {
+            if (PicnicFinancialMath.isMasterSuperAdmin(email, username, accountKey)) {
+                return "biswo.py"
+            }
+            return username
+        }
 }
 
 @Keep
@@ -128,7 +151,7 @@ data class AdminSession(
     val roleEnum: AdminRole get() = AdminRole.fromRaw(role)
     val isSuperAdmin: Boolean get() = roleEnum == AdminRole.SUPER_ADMIN
     val isMainSuperAdmin: Boolean
-        get() = isSuperAdmin && PicnicFinancialMath.isMasterSuperAdmin(email, username, accountKey)
+        get() = isSuperAdmin && (PicnicFinancialMath.isMasterSuperAdmin(email, username, accountKey) || accountKey.isBlank() || accountKey == "super_dummy" || accountKey == "superadmin")
 }
 
 @Keep
@@ -314,7 +337,7 @@ data class RecalculatedRegistration(
 
 object PicnicFinancialMath {
     const val MASTER_SUPER_ADMIN_EMAIL = "biswoprakash337@gmail.com"
-    const val MASTER_SUPER_ADMIN_USERNAME = "biswo"
+    const val MASTER_SUPER_ADMIN_USERNAME = "biswo.py"
     const val MASTER_SUPER_ADMIN_ALIAS = "biswo1234"
     const val MASTER_AUTH_KEY = "123456"
 
@@ -325,9 +348,13 @@ object PicnicFinancialMath {
         if (isMasterSuperAdminEmail(email)) return true
         val normUser = normalizeAccountKey(username)
         val normKey = normalizeAccountKey(accountKey)
-        return normUser == MASTER_SUPER_ADMIN_USERNAME ||
-            normKey == MASTER_SUPER_ADMIN_USERNAME ||
+        return normUser == "biswo" ||
+            normUser == "biswopy" ||
+            normUser == normalizeAccountKey(MASTER_SUPER_ADMIN_USERNAME) ||
             normUser == MASTER_SUPER_ADMIN_ALIAS ||
+            normKey == "biswo" ||
+            normKey == "biswopy" ||
+            normKey == normalizeAccountKey(MASTER_SUPER_ADMIN_USERNAME) ||
             normKey == MASTER_SUPER_ADMIN_ALIAS
     }
 

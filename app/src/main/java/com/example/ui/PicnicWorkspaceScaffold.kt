@@ -1,6 +1,8 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,6 +66,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -262,9 +267,56 @@ fun PicnicWorkspaceScaffold(
         }
 
         val mainScaffold: @Composable () -> Unit = {
-            Scaffold(
-                snackbarHost = { SnackbarHost(snackbarHostState) },
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            val isDark = isSystemInDarkTheme()
+            val bgGradient = if (isDark) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF14241B),
+                        Color(0xFF0F1713),
+                        Color(0xFF0C130F)
+                    )
+                )
+            } else {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFFE8F5E9).copy(alpha = 0.5f),
+                        Color(0xFFFAF7F0),
+                        Color(0xFFF5F0E4)
+                    )
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(bgGradient)
+                    .drawBehind {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    (if (isDark) Color(0xFF2D6A4F) else Color(0xFF52B788)).copy(alpha = if (isDark) 0.16f else 0.14f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.85f, size.height * 0.08f),
+                                radius = size.width * 0.65f
+                            )
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    (if (isDark) Color(0xFF1B4332) else Color(0xFFD97706)).copy(alpha = if (isDark) 0.12f else 0.06f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.15f, size.height * 0.65f),
+                                radius = size.width * 0.55f
+                            )
+                        )
+                    }
+            ) {
+                Scaffold(
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    containerColor = Color.Transparent,
                 topBar = {
                     TopAppBar(
                         title = {
@@ -461,6 +513,7 @@ fun PicnicWorkspaceScaffold(
                     }
                 }
             }
+        }
         }
 
         if (isExpanded) {
