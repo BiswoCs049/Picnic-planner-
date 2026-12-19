@@ -45,7 +45,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -431,11 +430,14 @@ private fun SettlePaymentSliderDialog(
     }
     val reg = selectedReg
     val maxDue = reg?.remainingBalance?.coerceAtLeast(0.0) ?: 0.0
-    var sliderAmount by remember(reg?.id, maxDue) {
-        mutableFloatStateOf(maxDue.toFloat())
+    var amountInputText by remember(reg?.id, maxDue) {
+        mutableStateOf(if (maxDue > 0.0) String.format(java.util.Locale.US, "%.2f", maxDue).trimEnd('0').trimEnd('.') else "0")
     }
-    val settledAmount = PicnicFinancialMath.roundCents(sliderAmount.toDouble()).coerceIn(0.0, maxDue)
-    val balanceAfter = PicnicFinancialMath.roundCents((maxDue - settledAmount).coerceAtLeast(0.0))
+    val enteredAmount = amountInputText.toDoubleOrNull() ?: 0.0
+    val settledAmount = PicnicFinancialMath.roundCents(enteredAmount.coerceIn(0.0, maxDue))
+    val balanceAfter = PicnicFinancialMath.roundCents((maxDue - (if (enteredAmount <= maxDue) enteredAmount else maxDue)).coerceAtLeast(0.0))
+    val isOverMax = enteredAmount > maxDue + 0.009
+    val isZeroOrNegative = enteredAmount <= 0.009
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -446,7 +448,7 @@ private fun SettlePaymentSliderDialog(
             if (reg == null || maxDue <= 0.009) {
                 Text("No outstanding balance remaining to settle.", style = MaterialTheme.typography.bodyMedium)
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     if (unpaidRegistrations.size > 1) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(unpaidRegistrations, key = { it.id }) { candidate ->
@@ -481,33 +483,37 @@ private fun SettlePaymentSliderDialog(
                                 color = MeadowEmerald
                             )
                             Text(
-                                text = ReportExporter.formatMoney(currency, settledAmount),
+                                text = ReportExporter.formatMoney(currency, if (isOverMax) maxDue else enteredAmount.coerceAtLeast(0.0)),
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MeadowEmerald,
                                 modifier = Modifier.testTag("settle_amount_display")
                             )
                             Text(
-                                text = "Balance after settlement: ${ReportExporter.formatMoney(currency, balanceAfter)}",
+                                text = "Balance after payment: ${ReportExporter.formatMoney(currency, balanceAfter)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    Slider(
-                        value = sliderAmount.coerceIn(0f, maxDue.toFloat().coerceAtLeast(0.01f)),
-                        onValueChange = { next ->
-                            val roundedWhole = kotlin.math.round(next.toDouble())
-                            sliderAmount = if (maxDue - next < (maxDue * 0.03).coerceAtMost(1.0)) {
-                                maxDue.toFloat()
-                            } else if (maxDue >= 10.0) {
-                                roundedWhole.toFloat().coerceIn(0f, maxDue.toFloat())
+                    OutlinedTextField(
+                        value = amountInputText,
+                        onValueChange = { amountInputText = it },
+                        label = { Text("Payment Amount ($currency)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        isError = isOverMax || (amountInputText.isNotBlank() && isZeroOrNegative),
+                        supportingText = {
+                            if (isOverMax) {
+                                Text(
+                                    "Cannot exceed outstanding balance (${ReportExporter.formatMoney(currency, maxDue)})",
+                                    color = BerryCrimson
+                                )
                             } else {
-                                next
+                                Text("Enter payment amount to record")
                             }
                         },
-                        valueRange = 0f..maxDue.toFloat().coerceAtLeast(0.01f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("settle_payment_slider")
@@ -515,15 +521,26 @@ private fun SettlePaymentSliderDialog(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            ReportExporter.formatMoney(currency, 0.0),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        TextButton(onClick = { sliderAmount = maxDue.toFloat() }) {
+                        OutlinedButton(
+                            onClick = {
+                                amountInputText = String.format(java.util.Locale.US, "%.2f", maxDue).trimEnd('0').trimEnd('.')
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text("Full (${ReportExporter.formatMoney(currency, maxDue)})")
+                        }
+                        if (maxDue >= 2.0) {
+                            val halfAmt = PicnicFinancialMath.roundCents(maxDue / 2.0)
+                            OutlinedButton(
+                                onClick = {
+                                    amountInputText = String.format(java.util.Locale.US, "%.2f", halfAmt).trimEnd('0').trimEnd('.')
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Half (${ReportExporter.formatMoney(currency, halfAmt)})")
+                            }
                         }
                     }
                 }
@@ -532,11 +549,11 @@ private fun SettlePaymentSliderDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (reg != null && settledAmount > 0.009) {
+                    if (reg != null && settledAmount > 0.009 && !isOverMax) {
                         onConfirmSettle(reg, settledAmount)
                     }
                 },
-                enabled = reg != null && settledAmount > 0.009,
+                enabled = reg != null && settledAmount > 0.009 && !isOverMax,
                 colors = ButtonDefaults.buttonColors(containerColor = MeadowEmerald),
                 modifier = Modifier.testTag("confirm_settle_slider_button")
             ) {
