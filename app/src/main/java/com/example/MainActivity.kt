@@ -110,6 +110,7 @@ fun AppContent(
                         signOutFromFirebase(
                             credentialManager = credentialManager,
                             scope = scope,
+                            context = context,
                             onSignOutComplete = {
                                 unlockedAdmin = null
                                 currentUser = null
@@ -144,6 +145,7 @@ fun AppContent(
                             signOutFromFirebase(
                                 credentialManager = credentialManager,
                                 scope = scope,
+                                context = context,
                                 beforeFirebaseSignOut = { picnicViewModel.logSignOut() },
                                 onSignOutComplete = {
                                     unlockedAdmin = null

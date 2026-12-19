@@ -1408,3 +1408,173 @@ test("Kotlin repository query parity & Biswo sole Super Admin purge of legacy Al
   await assertSucceeds(dummyAdminDb.collection("activity_logs").orderBy("createdAt", "desc").limit(100).get());
 });
 
+test("New admin added under biswo.py supports scoped sign-in discovery, configuration, and unlock claim", async () => {
+  const BISWO_UID = "biswo_uid_config_001";
+  const RAHUL_UID = "rahul_uid_config_002";
+  const OTHER_UID = "other_device_uid_003";
+
+  const biswoDb = testEnv
+    .authenticatedContext(BISWO_UID, {
+      email: "biswoprakash337@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+
+  const rahulDb = testEnv
+    .authenticatedContext(RAHUL_UID, {
+      email: "Rahul@Example.com",
+      email_verified: true,
+    })
+    .firestore();
+
+  const otherDeviceDb = testEnv
+    .authenticatedContext(OTHER_UID, {
+      email: "other.device@example.com",
+      email_verified: true,
+    })
+    .firestore();
+
+  const t0 = pastDate(12000);
+  const bootstrapBatch = biswoDb.batch();
+  bootstrapBatch.set(biswoDb.collection("settings").doc("shared_auth"), {
+    workspaceName: "Picnic Planner",
+    currencySymbol: "$",
+    sharedKeyHash: "hash1234567890123456789012345678",
+    sharedKeySalt: "salt12345678",
+    superAdminUid: BISWO_UID,
+    updatedByUid: BISWO_UID,
+    createdAt: t0,
+    updatedAt: t0,
+  });
+  bootstrapBatch.set(biswoDb.collection("admin_accounts").doc("biswo"), {
+    accountKey: "biswo",
+    username: "biswo.py",
+    displayName: "biswo.py",
+    email: "biswoprakash337@gmail.com",
+    role: "SUPER_ADMIN",
+    passwordHash: "hash1234567890123456789012345678",
+    passwordSalt: "salt12345678",
+    active: true,
+    linkedUid: BISWO_UID,
+    createdByUsername: "biswo.py",
+    createdAt: t0,
+    updatedAt: t0,
+  });
+  bootstrapBatch.set(biswoDb.collection("admins").doc(BISWO_UID), {
+    uid: BISWO_UID,
+    accountKey: "biswo",
+    username: "biswo.py",
+    displayName: "biswo.py",
+    email: "biswoprakash337@gmail.com",
+    role: "SUPER_ADMIN",
+    createdAt: t0,
+    updatedAt: t0,
+  });
+  await assertSucceeds(bootstrapBatch.commit());
+
+  // 1. biswo.py adds new admin rahul
+  const t1 = pastDate(10000);
+  await assertSucceeds(
+    biswoDb.collection("admin_accounts").doc("rahul").set({
+      accountKey: "rahul",
+      username: "rahul",
+      displayName: "Rahul Kumar",
+      email: "rahul@example.com",
+      role: "ADMIN",
+      passwordHash: "rahulhash12345678901234567890123",
+      passwordSalt: "rsalt1234567",
+      active: true,
+      linkedUid: "",
+      createdByUsername: "biswo.py",
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // biswo.py lists admin_accounts -> sees both biswo and rahul
+  const listSnap = await assertSucceeds(biswoDb.collection("admin_accounts").get());
+  if (listSnap.size !== 2) {
+    throw new Error(`Expected 2 admin_accounts under biswo.py, got ${listSnap.size}`);
+  }
+
+  // 2. Unlinked other device & Rahul CANNOT run unscoped list or read someone else's email
+  await assertFails(otherDeviceDb.collection("admin_accounts").get());
+  await assertFails(rahulDb.collection("admin_accounts").get());
+  await assertFails(
+    rahulDb.collection("admin_accounts").where("email", "==", "biswoprakash337@gmail.com").get()
+  );
+
+  // 3. Rahul CAN run scoped own-email lookup (even with mixed-case auth email)
+  const scopedSnap = await assertSucceeds(
+    rahulDb.collection("admin_accounts").where("email", "==", "rahul@example.com").limit(5).get()
+  );
+  if (scopedSnap.size !== 1 || scopedSnap.docs[0].id !== "rahul") {
+    throw new Error("Expected scoped email lookup to return rahul invite");
+  }
+
+  // 4. Rahul unlocks via credential sign-in gate and claims account
+  const t2 = pastDate(8000);
+  const unlockBatch = rahulDb.batch();
+  unlockBatch.update(rahulDb.collection("admin_accounts").doc("rahul"), {
+    linkedUid: RAHUL_UID,
+    updatedAt: t2,
+  });
+  unlockBatch.set(rahulDb.collection("admins").doc(RAHUL_UID), {
+    uid: RAHUL_UID,
+    accountKey: "rahul",
+    username: "rahul",
+    displayName: "Rahul Kumar",
+    email: "rahul@example.com",
+    role: "ADMIN",
+    createdAt: t2,
+    updatedAt: t2,
+  });
+  unlockBatch.set(rahulDb.collection("activity_logs").doc("log_rahul_unlock"), {
+    adminUid: RAHUL_UID,
+    adminUsername: "rahul",
+    actionType: "ADMIN_LOGIN",
+    entityType: "ADMIN",
+    entityId: RAHUL_UID,
+    summary: "Admin rahul unlocked workspace",
+    details: "Verified username, password, and shared authentication key.",
+    createdAt: t2,
+  });
+  await assertSucceeds(unlockBatch.commit());
+
+  // 5. biswo.py reconfigures Rahul (displayName, email, passwordHash/Salt + linked admins/{uid})
+  const t3 = pastDate(6000);
+  const configBatch = biswoDb.batch();
+  configBatch.update(biswoDb.collection("admin_accounts").doc("rahul"), {
+    displayName: "Rahul S.",
+    email: "rahul.updated@example.com",
+    passwordHash: "newhash123456789012345678901234",
+    passwordSalt: "newsalt12345",
+    updatedAt: t3,
+  });
+  configBatch.update(biswoDb.collection("admins").doc(RAHUL_UID), {
+    displayName: "Rahul S.",
+    email: "rahul.updated@example.com",
+    updatedAt: t3,
+  });
+  configBatch.set(biswoDb.collection("activity_logs").doc("log_rahul_config"), {
+    adminUid: BISWO_UID,
+    adminUsername: "biswo.py",
+    actionType: "ADMIN_CONFIGURED",
+    entityType: "ADMIN",
+    entityId: "rahul",
+    summary: "Updated configuration for admin 'rahul'",
+    details: "Display: Rahul S., Email: rahul.updated@example.com, Password reset",
+    createdAt: t3,
+  });
+  await assertSucceeds(configBatch.commit());
+
+  // 6. Rahul cannot tamper with biswo.py
+  await assertFails(
+    rahulDb.collection("admin_accounts").doc("biswo").update({
+      displayName: "Hijacked",
+      updatedAt: pastDate(1000),
+    })
+  );
+});
+
+

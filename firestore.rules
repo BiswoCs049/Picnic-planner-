@@ -219,7 +219,10 @@ service cloud.firestore {
 
     match /admin_accounts/{accountKey} {
       allow get: if isAdmin() || isEmailVerified();
-      allow list: if isAdmin();
+      allow list: if isAdmin() ||
+                     (isEmailVerified() &&
+                      request.auth.token.email is string &&
+                      resource.data.email == request.auth.token.email.lower());
       allow create: if isValidAccountKey(accountKey) &&
                        isValidAdminAccount(incoming()) &&
                        incoming().accountKey == accountKey &&

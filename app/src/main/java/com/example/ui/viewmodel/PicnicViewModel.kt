@@ -349,8 +349,19 @@ class PicnicViewModel(
         role: AdminRole,
         initialPassword: String
     ) {
-        runAction("Admin account '$username' created.") {
+        runAction("Admin account '$username' created under biswo.py.") {
             adminAuthRepo.createAdminAccount(currentAdmin, username, displayName, email, role, initialPassword)
+        }
+    }
+
+    fun configureAdminAccount(
+        target: AdminAccount,
+        displayName: String,
+        email: String,
+        newPassword: String?
+    ) {
+        runAction("Updated configuration for '${target.username}'.") {
+            adminAuthRepo.updateAdminConfiguration(currentAdmin, target, displayName, email, newPassword)
         }
     }
 

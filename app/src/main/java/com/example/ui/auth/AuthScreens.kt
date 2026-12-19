@@ -87,6 +87,7 @@ import com.example.R
 import com.example.data.model.AdminSession
 import com.example.data.model.WorkspaceAuthStatus
 import com.example.data.remote.AdminAuthRepository
+import com.example.data.remote.GateAccessResult
 import com.example.ui.components.SakuraRainOverlay
 import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.ForestPrimary
@@ -209,15 +210,24 @@ fun onGoogleSignInClicked(
 fun signOutFromFirebase(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
+    context: Context? = null,
     beforeFirebaseSignOut: suspend () -> Unit = {},
     onSignOutComplete: () -> Unit = {}
 ) {
     scope.launch {
         withContext(NonCancellable) {
+            val currentUid = Firebase.auth.currentUser?.uid
             try {
                 beforeFirebaseSignOut()
             } catch (e: Exception) {
                 Log.w("Auth", "Pre-signout cleanup warning: ${e.message}")
+            }
+            if (context != null) {
+                try {
+                    AdminAuthRepository.clearLocalDeviceUnlock(context, currentUid)
+                } catch (e: Exception) {
+                    Log.w("Auth", "Failed to clear device unlock state: ${e.message}")
+                }
             }
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
@@ -467,6 +477,7 @@ fun AdminAuthGateScreen(
     var isLoadingStatus by remember { mutableStateOf(true) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var infoMsg by remember { mutableStateOf<String?>(null) }
 
     // Shared / Login fields
     var username by remember { mutableStateOf("") }
@@ -488,10 +499,35 @@ fun AdminAuthGateScreen(
         scope.launch {
             isLoadingStatus = true
             errorMsg = null
-            adminAuthRepo.ensureDownloaderAccess()
-                .onSuccess { session ->
-                    isLoadingStatus = false
-                    onAdminUnlocked(session)
+            infoMsg = null
+            adminAuthRepo.checkGateAccess()
+                .onSuccess { gate ->
+                    when (gate) {
+                        is GateAccessResult.Unlocked -> {
+                            isLoadingStatus = false
+                            onAdminUnlocked(gate.session)
+                        }
+                        is GateAccessResult.SignInRequired -> {
+                            adminAuthRepo.checkWorkspaceStatus()
+                                .onSuccess { ws ->
+                                    status = ws
+                                    isLoadingStatus = false
+                                    showManualLogin = true
+                                    infoMsg = gate.infoMessage
+                                    val prefill = gate.suggestedUsername.ifBlank {
+                                        ws.activeAdminSession?.username.orEmpty()
+                                    }
+                                    if (username.isBlank() && prefill.isNotBlank()) {
+                                        username = prefill
+                                    }
+                                }
+                                .onFailure { err ->
+                                    isLoadingStatus = false
+                                    errorMsg = err.localizedMessage ?: "Failed to check workspace status."
+                                    showManualLogin = true
+                                }
+                        }
+                    }
                 }
                 .onFailure { accessErr ->
                     adminAuthRepo.checkWorkspaceStatus()
@@ -642,6 +678,22 @@ fun AdminAuthGateScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    if (infoMsg != null && errorMsg == null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = infoMsg ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
 
                     if (errorMsg != null) {
                         Surface(

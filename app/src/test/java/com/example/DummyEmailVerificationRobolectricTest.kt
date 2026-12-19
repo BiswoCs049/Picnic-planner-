@@ -530,6 +530,82 @@ class DummyEmailVerificationRobolectricTest {
     }
 
     @Test
+    fun `admins added under biswo_py appear under section and configure dialog updates settings`() {
+        val biswoSession = AdminSession(
+            id = "uid_biswo",
+            uid = "uid_biswo",
+            accountKey = PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY,
+            username = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
+            displayName = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
+            email = PicnicFinancialMath.MASTER_SUPER_ADMIN_EMAIL,
+            role = AdminRole.SUPER_ADMIN.name
+        )
+        val biswoAcct = AdminAccount(
+            accountKey = "biswo",
+            username = "biswo.py",
+            displayName = "biswo.py",
+            email = PicnicFinancialMath.MASTER_SUPER_ADMIN_EMAIL,
+            role = AdminRole.SUPER_ADMIN.name,
+            active = true,
+            linkedUid = "uid_biswo"
+        )
+        val newAdmin = AdminAccount(
+            accountKey = "rahul",
+            username = "rahul",
+            displayName = "Rahul Verma",
+            email = adminDummyEmail,
+            role = AdminRole.ADMIN.name,
+            active = true,
+            linkedUid = ""
+        )
+        val state = buildDummyWorkspaceState().copy(admins = listOf(biswoAcct, newAdmin))
+        var configuredDisplay: String? = null
+        var configuredEmail: String? = null
+        var configuredPassword: String? = null
+
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                AdminManagementScreen(
+                    data = state,
+                    currentAdmin = biswoSession,
+                    onCreateAdmin = { _, _, _, _, _ -> },
+                    onToggleActive = { _, _ -> },
+                    onDeleteAdmin = {},
+                    onChangePassword = { _, _ -> },
+                    onConfigureAdmin = { _, display, email, pass ->
+                        configuredDisplay = display
+                        configuredEmail = email
+                        configuredPassword = pass
+                    }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("admin_management_list")
+            .performScrollToNode(hasTestTag("admins_under_biswo_header"))
+        composeRule.onNodeWithText("Admins Under biswo.py (1)").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("admin_management_list")
+            .performScrollToNode(hasTestTag("admin_card_rahul"))
+        composeRule.onNodeWithText("Under Super Admin biswo.py").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("configure_admin_rahul").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("edit_admin_display_name").performTextClearance()
+        composeRule.onNodeWithTag("edit_admin_display_name").performTextInput("Rahul S.")
+        composeRule.onNodeWithTag("edit_admin_email").performTextClearance()
+        composeRule.onNodeWithTag("edit_admin_email").performTextInput("rahul.new@example.com")
+        composeRule.onNodeWithTag("edit_admin_password").performTextInput("ResetPass99")
+        composeRule.onNodeWithTag("confirm_configure_admin").assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("Rahul S.", configuredDisplay)
+        assertEquals("rahul.new@example.com", configuredEmail)
+        assertEquals("ResetPass99", configuredPassword)
+    }
+
+    @Test
     fun `dummy email admin verifies Dashboard metrics and quick navigation`() {
         val state = buildDummyWorkspaceState(payable = 60.0, paid = 25.0)
         var navigatedPlans = false

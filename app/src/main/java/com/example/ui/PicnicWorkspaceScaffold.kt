@@ -505,6 +505,7 @@ fun PicnicWorkspaceScaffold(
                                                 data = data,
                                                 currentAdmin = viewModel.currentAdmin,
                                                 onCreateAdmin = viewModel::createAdminAccount,
+                                                onConfigureAdmin = viewModel::configureAdminAccount,
                                                 onToggleActive = viewModel::toggleAdminActive,
                                                 onDeleteAdmin = viewModel::deleteAdminAccount,
                                                 onChangePassword = viewModel::changeOwnPassword

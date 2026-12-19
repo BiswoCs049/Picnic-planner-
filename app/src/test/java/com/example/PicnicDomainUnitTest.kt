@@ -382,6 +382,20 @@ class PicnicDomainUnitTest {
         assertEquals(androidx.compose.ui.graphics.Color(0xFFF7F6FC), com.example.ui.theme.DarkForestText)
         assertEquals(androidx.compose.ui.graphics.Color(0xFFEDE4FF), com.example.ui.theme.SageSoft)
     }
+
+    @Test
+    fun `master super admin email vs other device emails correctly decide auto access vs sign-in gate`() {
+        assertTrue(PicnicFinancialMath.isMasterSuperAdminEmail("biswoprakash337@gmail.com"))
+        assertTrue(PicnicFinancialMath.isMasterSuperAdminEmail("BiswoPrakash337@Gmail.com"))
+        assertFalse(PicnicFinancialMath.isMasterSuperAdminEmail("other.device@gmail.com"))
+        assertFalse(PicnicFinancialMath.isMasterSuperAdminEmail("admin.dummy@example.com"))
+
+        val gatePrompt = com.example.data.remote.GateAccessResult.SignInRequired(
+            suggestedUsername = "rahul",
+            infoMessage = "Enter password and shared key"
+        )
+        assertEquals("rahul", gatePrompt.suggestedUsername)
+    }
 }
 
 

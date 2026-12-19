@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Shield
@@ -86,11 +87,13 @@ fun AdminManagementScreen(
     onCreateAdmin: (String, String, String, AdminRole, String) -> Unit,
     onToggleActive: (AdminAccount, Boolean) -> Unit,
     onDeleteAdmin: (AdminAccount) -> Unit,
-    onChangePassword: (String, String) -> Unit
+    onChangePassword: (String, String) -> Unit,
+    onConfigureAdmin: (AdminAccount, String, String, String?) -> Unit = { _, _, _, _ -> }
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var deletingAdmin by remember { mutableStateOf<AdminAccount?>(null) }
+    var configuringAdmin by remember { mutableStateOf<AdminAccount?>(null) }
     val canManageUsers = PicnicFinancialMath.canManageAdmins(currentAdmin, data.settings?.superAdminUid)
 
     val visibleAdmins = remember(data.admins) {
@@ -274,26 +277,47 @@ fun AdminManagementScreen(
                     currentAdmin = currentAdmin,
                     canManageUsers = canManageUsers,
                     onToggleActive = onToggleActive,
+                    onRequestConfigure = { configuringAdmin = account },
                     onRequestDelete = { deletingAdmin = account }
                 )
             }
         }
 
-        if (standardAdminAccounts.isNotEmpty()) {
+        item {
+            Text(
+                text = "Admins Under biswo.py (${standardAdminAccounts.size})",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .testTag("admins_under_biswo_header")
+            )
+        }
+
+        if (standardAdminAccounts.isEmpty()) {
             item {
-                Text(
-                    text = "Team Administrators (${standardAdminAccounts.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "No team admins added yet. Admins created by biswo.py appear here for activation, email binding, and credential setup.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
             }
+        } else {
             items(standardAdminAccounts, key = { "admin_${it.accountKey.ifBlank { it.id }}" }) { account ->
                 AdminAccountCard(
                     account = account,
                     currentAdmin = currentAdmin,
                     canManageUsers = canManageUsers,
                     onToggleActive = onToggleActive,
+                    onRequestConfigure = { configuringAdmin = account },
                     onRequestDelete = { deletingAdmin = account }
                 )
             }
@@ -318,6 +342,17 @@ fun AdminManagementScreen(
             onSave = { current, next ->
                 onChangePassword(current, next)
                 showChangePasswordDialog = false
+            }
+        )
+    }
+
+    configuringAdmin?.let { target ->
+        ConfigureAdminDialog(
+            target = target,
+            onDismiss = { configuringAdmin = null },
+            onSave = { display, email, newPassword ->
+                onConfigureAdmin(target, display, email, newPassword)
+                configuringAdmin = null
             }
         )
     }
@@ -369,6 +404,7 @@ private fun AdminAccountCard(
     currentAdmin: AdminSession,
     canManageUsers: Boolean,
     onToggleActive: (AdminAccount, Boolean) -> Unit,
+    onRequestConfigure: () -> Unit,
     onRequestDelete: () -> Unit
 ) {
     val key = account.accountKey.ifBlank { account.id }
@@ -444,6 +480,13 @@ private fun AdminAccountCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (effectiveRole != AdminRole.SUPER_ADMIN) {
+                        Text(
+                            text = "Under Super Admin biswo.py",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
                 AdminRoleBadge(effectiveRole)
             }
@@ -477,6 +520,16 @@ private fun AdminAccountCard(
                             ),
                             modifier = Modifier.testTag("toggle_active_${key}")
                         )
+                        IconButton(
+                            onClick = onRequestConfigure,
+                            modifier = Modifier.testTag("configure_admin_${key}")
+                        ) {
+                            Icon(
+                                Icons.Rounded.Edit,
+                                contentDescription = "Configure admin",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         IconButton(
                             onClick = onRequestDelete,
                             modifier = Modifier.testTag("delete_admin_${key}")
@@ -564,12 +617,83 @@ private fun CreateAdminDialog(
             }
         },
         confirmButton = {
+            val cleanEmail = email.trim()
+            val emailValid = cleanEmail.isEmpty() || (cleanEmail.contains("@") && cleanEmail.substringAfter("@").contains("."))
             Button(
                 onClick = { onCreate(username, displayName, email, AdminRole.ADMIN, password) },
-                enabled = username.trim().length >= 3 && displayName.trim().isNotEmpty() && password.length >= 6,
+                enabled = username.trim().length >= 3 && displayName.trim().isNotEmpty() && password.length >= 6 && emailValid,
                 modifier = Modifier.testTag("confirm_create_admin")
             ) {
                 Text("Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun ConfigureAdminDialog(
+    target: AdminAccount,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String?) -> Unit
+) {
+    var displayName by remember(target.accountKey) { mutableStateOf(target.displayName) }
+    var email by remember(target.accountKey) { mutableStateOf(target.email) }
+    var newPassword by remember(target.accountKey) { mutableStateOf("") }
+
+    val cleanEmail = email.trim()
+    val emailValid = cleanEmail.isEmpty() || (cleanEmail.contains("@") && cleanEmail.substringAfter("@").contains("."))
+    val passwordValid = newPassword.isEmpty() || newPassword.length >= 6
+    val canSave = displayName.trim().isNotEmpty() && emailValid && passwordValid
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Edit, contentDescription = null, tint = ForestPrimary) },
+        title = { Text("Configure @${target.username}") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Manage this admin's profile, optional Google email lock, or reset their password under biswo.py.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = displayName,
+                    onValueChange = { displayName = it },
+                    label = { Text("Display Name *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("edit_admin_display_name")
+                )
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Google Email (optional lock)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("edit_admin_email")
+                )
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it },
+                    label = { Text("Reset Password (leave blank to keep)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("edit_admin_password")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(displayName, email, newPassword.takeIf { it.isNotBlank() }) },
+                enabled = canSave,
+                modifier = Modifier.testTag("confirm_configure_admin")
+            ) {
+                Text("Save Config")
             }
         },
         dismissButton = {
