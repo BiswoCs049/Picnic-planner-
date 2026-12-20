@@ -2,12 +2,16 @@ package com.example.data.remote
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import com.example.R
 import com.example.data.model.AdminAccount
+import com.example.data.model.AdminAccountStatus
+import com.example.data.model.AdminPermission
 import com.example.data.model.AdminRole
 import com.example.data.model.AdminSession
 import com.example.data.model.PicnicFinancialMath
 import com.example.data.model.SharedAuthSettings
+import com.example.data.model.TemporaryPasswordResult
 import com.example.data.model.WorkspaceAuthStatus
 import com.example.data.security.PasswordHasher
 import com.google.firebase.Firebase
@@ -16,6 +20,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -25,13 +30,23 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 sealed interface GateAccessResult {
     data class Unlocked(val session: AdminSession) : GateAccessResult
+    data class MustChangePassword(
+        val session: AdminSession,
+        val expiresAtMillis: Long? = null
+    ) : GateAccessResult
     data class SignInRequired(
         val suggestedUsername: String = "",
         val infoMessage: String? = null
     ) : GateAccessResult
+}
+
+sealed interface SessionStatus {
+    data class Active(val session: AdminSession) : SessionStatus
+    data class Revoked(val reason: String) : SessionStatus
 }
 
 class AdminAuthRepository(
@@ -46,8 +61,27 @@ class AdminAuthRepository(
         devicePrefs = context.applicationContext.getSharedPreferences(DEVICE_AUTH_PREFS, Context.MODE_PRIVATE)
     )
 
+    private val governance by lazy { AdminGovernanceService(db, auth) }
+
     companion object {
         private const val DEVICE_AUTH_PREFS = "picnic_device_auth"
+        const val MAX_FAILED_ATTEMPTS = 5
+        const val LOCKOUT_DURATION_MILLIS = 5 * 60 * 1000L
+
+        private val memoryFailedAttempts = ConcurrentHashMap<String, Int>()
+        private val memoryLockedUntil = ConcurrentHashMap<String, Long>()
+
+        fun currentClientLabel(): String {
+            val mfg = Build.MANUFACTURER.orEmpty().trim()
+            val model = Build.MODEL.orEmpty().trim()
+            val raw = listOf(mfg, model).filter { it.isNotBlank() }.distinct().joinToString(" ")
+            return (raw.ifBlank { "Android Device" } + " (Android ${Build.VERSION.RELEASE ?: ""})").trim().take(100)
+        }
+
+        fun clearRateLimitForTest(accountKey: String) {
+            memoryFailedAttempts.remove(accountKey)
+            memoryLockedUntil.remove(accountKey)
+        }
 
         fun clearLocalDeviceUnlock(context: Context, uid: String?) {
             if (uid.isNullOrBlank()) return
@@ -69,6 +103,42 @@ class AdminAuthRepository(
     fun clearLocalDeviceUnlock(uid: String? = auth.currentUser?.uid) {
         if (uid.isNullOrBlank()) return
         devicePrefs?.edit()?.remove("unlocked_$uid")?.apply()
+    }
+
+    private fun getLockedUntilMillis(accountKey: String): Long {
+        val prefVal = devicePrefs?.getLong("locked_until_$accountKey", 0L) ?: 0L
+        val memVal = memoryLockedUntil[accountKey] ?: 0L
+        return maxOf(prefVal, memVal)
+    }
+
+    private fun recordFailedLoginAttempt(accountKey: String): Pair<Int, Long> {
+        val now = System.currentTimeMillis()
+        val existingLock = getLockedUntilMillis(accountKey)
+        if (existingLock > now) {
+            return MAX_FAILED_ATTEMPTS to existingLock
+        }
+        val prevCount = maxOf(
+            devicePrefs?.getInt("fail_count_$accountKey", 0) ?: 0,
+            memoryFailedAttempts[accountKey] ?: 0
+        )
+        val nextCount = prevCount + 1
+        val lockUntil = if (nextCount >= MAX_FAILED_ATTEMPTS) now + LOCKOUT_DURATION_MILLIS else 0L
+        memoryFailedAttempts[accountKey] = nextCount
+        if (lockUntil > 0L) memoryLockedUntil[accountKey] = lockUntil else memoryLockedUntil.remove(accountKey)
+        devicePrefs?.edit()
+            ?.putInt("fail_count_$accountKey", nextCount)
+            ?.putLong("locked_until_$accountKey", lockUntil)
+            ?.apply()
+        return nextCount to lockUntil
+    }
+
+    private fun resetFailedLoginAttempts(accountKey: String) {
+        memoryFailedAttempts.remove(accountKey)
+        memoryLockedUntil.remove(accountKey)
+        devicePrefs?.edit()
+            ?.remove("fail_count_$accountKey")
+            ?.remove("locked_until_$accountKey")
+            ?.apply()
     }
 
     private fun requireUserId(): String =
@@ -162,36 +232,93 @@ class AdminAuthRepository(
                 null
             }
 
-            val invitedAcct = if (session != null && session.accountKey.isNotBlank()) {
+            val acct = if (session != null && session.accountKey.isNotBlank()) {
                 db.collection("admin_accounts").document(session.accountKey).get().await()
                     .toObject(AdminAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             } else {
                 findInvitedAccountByEmail(email)
             }
 
-            if (invitedAcct != null && !invitedAcct.active) {
-                clearLocalDeviceUnlock(uid)
-                return Result.failure(
-                    IllegalStateException("Your admin account has been disabled by the Super Admin (biswo.py).")
-                )
+            if (acct != null) {
+                if (acct.isSoftDeleted) {
+                    clearLocalDeviceUnlock(uid)
+                    return Result.failure(IllegalStateException("This admin account has been removed by biswo.py."))
+                }
+                when (acct.statusEnum) {
+                    AdminAccountStatus.PENDING -> {
+                        clearLocalDeviceUnlock(uid)
+                        return Result.success(
+                            GateAccessResult.SignInRequired(
+                                suggestedUsername = acct.username,
+                                infoMessage = "Your access request '@${acct.username}' is pending approval from Master Super Admin biswo.py."
+                            )
+                        )
+                    }
+                    AdminAccountStatus.REJECTED -> {
+                        clearLocalDeviceUnlock(uid)
+                        return Result.failure(IllegalStateException("Your admin access request was rejected by biswo.py."))
+                    }
+                    AdminAccountStatus.SUSPENDED -> {
+                        clearLocalDeviceUnlock(uid)
+                        return Result.failure(IllegalStateException("Your admin account has been suspended by biswo.py."))
+                    }
+                    AdminAccountStatus.INACTIVE -> {
+                        clearLocalDeviceUnlock(uid)
+                        return Result.failure(IllegalStateException("Your admin account has been disabled by the Super Admin (biswo.py)."))
+                    }
+                    AdminAccountStatus.ACTIVE -> if (!acct.active) {
+                        clearLocalDeviceUnlock(uid)
+                        return Result.failure(IllegalStateException("Your admin account has been disabled by the Super Admin (biswo.py)."))
+                    }
+                }
             }
 
             if (session != null && isDeviceUnlocked(uid)) {
-                val verifiedSession = if (session.isSuperAdmin) {
+                val versionMismatch = acct != null && session.sessionVersion != acct.sessionVersion
+                if (versionMismatch) {
+                    clearLocalDeviceUnlock(uid)
+                    return Result.success(
+                        GateAccessResult.SignInRequired(
+                            suggestedUsername = acct?.username ?: session.username,
+                            infoMessage = "Your session was reset by biswo.py. Please sign in again."
+                        )
+                    )
+                }
+
+                val mustChange = acct?.mustChangePassword ?: session.mustChangePassword
+                if (mustChange) {
+                    if (acct?.isTempPasswordExpired == true) {
+                        clearLocalDeviceUnlock(uid)
+                        return Result.failure(IllegalStateException("Your temporary password has expired. Request a new one from biswo.py."))
+                    }
+                    return Result.success(
+                        GateAccessResult.MustChangePassword(
+                            session = session.copy(
+                                permissions = acct?.effectivePermissions ?: session.effectivePermissions,
+                                mustChangePassword = true
+                            ),
+                            expiresAtMillis = acct?.tempPasswordExpiresAt?.toDate()?.time
+                        )
+                    )
+                }
+
+                val syncedPerms = acct?.effectivePermissions ?: session.effectivePermissions
+                val verifiedSession = if (session.isSuperAdmin || session.permissions != syncedPerms) {
                     db.collection("admins").document(uid).update(
                         mapOf(
                             "role" to AdminRole.ADMIN.name,
+                            "permissions" to syncedPerms,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     ).await()
-                    session.copy(role = AdminRole.ADMIN.name)
+                    session.copy(role = AdminRole.ADMIN.name, permissions = syncedPerms)
                 } else {
                     session
                 }
                 return Result.success(GateAccessResult.Unlocked(verifiedSession))
             }
 
-            val suggested = invitedAcct?.username?.takeIf { it.isNotBlank() }
+            val suggested = acct?.username?.takeIf { it.isNotBlank() }
                 ?: session?.username?.takeIf { it.isNotBlank() }
                 ?: ""
             val promptInfo = if (suggested.isNotBlank()) {
@@ -218,6 +345,9 @@ class AdminAuthRepository(
             onSuccess = { gate ->
                 when (gate) {
                     is GateAccessResult.Unlocked -> Result.success(gate.session)
+                    is GateAccessResult.MustChangePassword -> Result.failure(
+                        IllegalStateException("You must change your temporary password before continuing.")
+                    )
                     is GateAccessResult.SignInRequired -> Result.failure(
                         IllegalStateException(
                             gate.infoMessage ?: "Sign in with your admin username, password, and shared key."
@@ -257,12 +387,28 @@ class AdminAuthRepository(
                     val repaired = session.copy(
                         role = AdminRole.SUPER_ADMIN.name,
                         username = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
-                        displayName = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME
+                        displayName = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
+                        permissions = AdminPermission.ALL_KEYS
                     )
-                    if (!session.isSuperAdmin) {
+                    val biswoAcctRef = db.collection("admin_accounts")
+                        .document(PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY)
+                    val biswoSnap = biswoAcctRef.get().await()
+                    if (biswoSnap.exists()) {
+                        biswoAcctRef.update(
+                            mapOf(
+                                "lastLoginAt" to FieldValue.serverTimestamp(),
+                                "lastLoginClient" to currentClientLabel(),
+                                "status" to AdminAccountStatus.ACTIVE.name,
+                                "active" to true,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
+                    if (!session.isSuperAdmin || session.permissions == null) {
                         db.collection("admins").document(uid).update(
                             mapOf(
                                 "role" to AdminRole.SUPER_ADMIN.name,
+                                "permissions" to AdminPermission.ALL_KEYS,
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
                         ).await()
@@ -321,24 +467,36 @@ class AdminAuthRepository(
                         "accountKey" to accountKey,
                         "username" to resolvedUsername,
                         "displayName" to resolvedDisplay,
+                        "phone" to "",
                         "email" to email,
                         "role" to resolvedRole,
                         "passwordHash" to hashedPassword.hash,
                         "passwordSalt" to hashedPassword.salt,
                         "active" to true,
+                        "status" to AdminAccountStatus.ACTIVE.name,
+                        "permissions" to AdminPermission.ALL_KEYS,
+                        "mustChangePassword" to false,
+                        "failedAttempts" to 0,
+                        "sessionVersion" to 1L,
+                        "lastLoginAt" to FieldValue.serverTimestamp(),
+                        "lastLoginClient" to currentClientLabel(),
                         "linkedUid" to uid,
                         "createdByUsername" to resolvedUsername,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-            } else if (existingAcct.linkedUid != uid) {
+            } else {
                 batch.update(
                     db.collection("admin_accounts").document(accountKey),
                     mapOf(
                         "linkedUid" to uid,
                         "active" to true,
+                        "status" to AdminAccountStatus.ACTIVE.name,
                         "role" to AdminRole.SUPER_ADMIN.name,
+                        "permissions" to AdminPermission.ALL_KEYS,
+                        "lastLoginAt" to FieldValue.serverTimestamp(),
+                        "lastLoginClient" to currentClientLabel(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -353,6 +511,9 @@ class AdminAuthRepository(
                     "displayName" to resolvedDisplay,
                     "email" to email,
                     "role" to resolvedRole,
+                    "permissions" to AdminPermission.ALL_KEYS,
+                    "sessionVersion" to (existingAcct?.sessionVersion ?: 1L),
+                    "mustChangePassword" to false,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -360,15 +521,14 @@ class AdminAuthRepository(
 
             batch.set(
                 db.collection("activity_logs").document(UUID.randomUUID().toString()),
-                mapOf(
-                    "adminUid" to uid,
-                    "adminUsername" to resolvedUsername,
-                    "actionType" to "ADMIN_LOGIN",
-                    "entityType" to "ADMIN",
-                    "entityId" to uid,
-                    "summary" to "Signed in $resolvedUsername (${AdminRole.SUPER_ADMIN.label})",
-                    "details" to "Google account verified and sole Super Admin workspace unlocked.",
-                    "createdAt" to FieldValue.serverTimestamp()
+                AdminGovernanceService.auditPayload(
+                    actorUid = uid,
+                    actorUsername = resolvedUsername,
+                    targetAccountKey = accountKey,
+                    actionType = "ADMIN_LOGIN",
+                    entityId = uid,
+                    summary = "Signed in $resolvedUsername (${AdminRole.SUPER_ADMIN.label})",
+                    details = "Google account verified and sole Super Admin workspace unlocked."
                 )
             )
 
@@ -382,7 +542,9 @@ class AdminAuthRepository(
                     username = resolvedUsername,
                     displayName = resolvedDisplay,
                     email = email,
-                    role = resolvedRole
+                    role = resolvedRole,
+                    permissions = AdminPermission.ALL_KEYS,
+                    sessionVersion = existingAcct?.sessionVersion ?: 1L
                 )
             )
         } catch (e: CancellationException) {
@@ -415,6 +577,7 @@ class AdminAuthRepository(
             val accountKey = if (isBiswo) PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY else normalizeAccountKey(cleanUsername)
             val cleanDisplay = if (isBiswo) PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME else displayName.trim().ifBlank { cleanUsername }
             val assignedRole = if (isBiswo) AdminRole.SUPER_ADMIN.name else AdminRole.ADMIN.name
+            val permissions = if (isBiswo) AdminPermission.ALL_KEYS else AdminPermission.DEFAULT_STANDARD_KEYS
 
             require(cleanWorkspace.length in 2..80) { "Workspace name must be 2–80 characters." }
             require(accountKey.length in 3..40) { "Username must be 3–40 letters, digits, _ or -." }
@@ -440,18 +603,25 @@ class AdminAuthRepository(
                 )
             )
 
-            val accountRef = db.collection("admin_accounts").document(accountKey)
             batch.set(
-                accountRef,
+                db.collection("admin_accounts").document(accountKey),
                 mapOf(
                     "accountKey" to accountKey,
                     "username" to cleanUsername,
                     "displayName" to cleanDisplay,
+                    "phone" to "",
                     "email" to email,
                     "role" to assignedRole,
                     "passwordHash" to hashedPassword.hash,
                     "passwordSalt" to hashedPassword.salt,
                     "active" to true,
+                    "status" to AdminAccountStatus.ACTIVE.name,
+                    "permissions" to permissions,
+                    "mustChangePassword" to false,
+                    "failedAttempts" to 0,
+                    "sessionVersion" to 1L,
+                    "lastLoginAt" to FieldValue.serverTimestamp(),
+                    "lastLoginClient" to currentClientLabel(),
                     "linkedUid" to uid,
                     "createdByUsername" to cleanUsername,
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -459,9 +629,8 @@ class AdminAuthRepository(
                 )
             )
 
-            val adminRef = db.collection("admins").document(uid)
             batch.set(
-                adminRef,
+                db.collection("admins").document(uid),
                 mapOf(
                     "uid" to uid,
                     "accountKey" to accountKey,
@@ -469,23 +638,24 @@ class AdminAuthRepository(
                     "displayName" to cleanDisplay,
                     "email" to email,
                     "role" to assignedRole,
+                    "permissions" to permissions,
+                    "sessionVersion" to 1L,
+                    "mustChangePassword" to false,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
 
-            val logRef = db.collection("activity_logs").document(UUID.randomUUID().toString())
             batch.set(
-                logRef,
-                mapOf(
-                    "adminUid" to uid,
-                    "adminUsername" to cleanUsername,
-                    "actionType" to "WORKSPACE_CREATED",
-                    "entityType" to "ADMIN",
-                    "entityId" to uid,
-                    "summary" to "Workspace '$cleanWorkspace' initialized by $cleanUsername",
-                    "details" to "Configured shared authentication key and primary workspace account.",
-                    "createdAt" to FieldValue.serverTimestamp()
+                db.collection("activity_logs").document(UUID.randomUUID().toString()),
+                AdminGovernanceService.auditPayload(
+                    actorUid = uid,
+                    actorUsername = cleanUsername,
+                    targetAccountKey = accountKey,
+                    actionType = "WORKSPACE_CREATED",
+                    entityId = uid,
+                    summary = "Workspace '$cleanWorkspace' initialized by $cleanUsername",
+                    details = "Configured shared authentication key and primary workspace account."
                 )
             )
 
@@ -499,13 +669,101 @@ class AdminAuthRepository(
                     username = cleanUsername,
                     displayName = cleanDisplay,
                     email = email,
-                    role = assignedRole
+                    role = assignedRole,
+                    permissions = permissions
                 )
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun requestAdminAccess(
+        username: String,
+        fullName: String,
+        phone: String,
+        password: String,
+        sharedAuthKey: String
+    ): Result<String> {
+        val cleanUsername = username.trim()
+        val accountKey = normalizeAccountKey(cleanUsername)
+        val cleanName = fullName.trim()
+        val cleanPhone = phone.trim()
+        val path = "admin_accounts/$accountKey"
+        return try {
+            val user = auth.currentUser
+                ?: throw IllegalStateException("Google Sign-In is required.")
+            val cleanEmail = (user.email ?: "").trim().lowercase()
+            require(cleanEmail.isNotBlank()) { "Verified Google email is required to request admin access." }
+            require(accountKey.length in 3..40 && cleanUsername.any { it.isLetterOrDigit() }) {
+                "Username must be 3–40 characters (letters, digits, _, -)."
+            }
+            require(cleanName.length in 2..80) { "Full name is required (2–80 characters)." }
+            val passErr = PasswordHasher.validateStrongPassword(password)
+            require(passErr == null) { passErr ?: "Use a stronger password." }
+            require(sharedAuthKey.isNotEmpty()) { "Enter the workspace shared authentication key." }
+            require(!PicnicFinancialMath.isMasterSuperAdmin(cleanEmail, cleanUsername, accountKey)) {
+                "Reserved Super Admin username/email cannot be requested."
+            }
+            require(!accountKey.contains("alokkumar")) { "That username is reserved." }
+
+            val settingsSnap = db.collection("settings").document("shared_auth").get().await()
+            if (!settingsSnap.exists()) {
+                return Result.failure(IllegalStateException("Workspace is not initialized yet."))
+            }
+            val settings = settingsSnap.toObject(SharedAuthSettings::class.java)
+                ?: return Result.failure(IllegalStateException("Unable to read workspace settings."))
+            if (!PasswordHasher.verifySecret(sharedAuthKey, settings.sharedKeyHash, settings.sharedKeySalt)) {
+                return Result.failure(IllegalArgumentException("Invalid shared authentication key."))
+            }
+
+            val existing = db.collection("admin_accounts").document(accountKey).get().await()
+            if (existing.exists()) {
+                return Result.failure(IllegalStateException("Username '$cleanUsername' is already registered."))
+            }
+            val dupEmail = db.collection("admin_accounts")
+                .whereEqualTo("email", cleanEmail)
+                .limit(1)
+                .get()
+                .await()
+            if (!dupEmail.isEmpty) {
+                return Result.failure(IllegalStateException("Google account '$cleanEmail' already has an admin record."))
+            }
+
+            val hashed = PasswordHasher.hashSecret(password)
+            db.collection("admin_accounts").document(accountKey).set(
+                mapOf(
+                    "accountKey" to accountKey,
+                    "username" to cleanUsername,
+                    "displayName" to cleanName,
+                    "phone" to cleanPhone,
+                    "email" to cleanEmail,
+                    "role" to AdminRole.ADMIN.name,
+                    "passwordHash" to hashed.hash,
+                    "passwordSalt" to hashed.salt,
+                    "active" to false,
+                    "status" to AdminAccountStatus.PENDING.name,
+                    "permissions" to AdminPermission.DEFAULT_STANDARD_KEYS,
+                    "mustChangePassword" to false,
+                    "failedAttempts" to 0,
+                    "sessionVersion" to 1L,
+                    "linkedUid" to "",
+                    "createdByUsername" to cleanUsername,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            Result.success(
+                "Access request submitted for '@$cleanUsername'. Wait for Master Super Admin biswo.py to approve your account."
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
     }
@@ -525,6 +783,15 @@ class AdminAuthRepository(
             require(password.isNotEmpty()) { "Enter your admin password." }
             require(sharedAuthKey.isNotEmpty()) { "Enter the shared authentication key." }
 
+            val now = System.currentTimeMillis()
+            val localLockedUntil = getLockedUntilMillis(accountKey)
+            if (localLockedUntil > now) {
+                val minsLeft = ((localLockedUntil - now) / 60_000L) + 1L
+                return Result.failure(
+                    IllegalStateException("Too many failed attempts. Account locked for ~$minsLeft min.")
+                )
+            }
+
             val settingsSnap = db.collection("settings").document("shared_auth").get().await()
             if (!settingsSnap.exists()) {
                 return Result.failure(IllegalStateException("Workspace is not initialized yet."))
@@ -535,12 +802,14 @@ class AdminAuthRepository(
             ) ?: return Result.failure(IllegalStateException("Failed to read workspace settings."))
 
             if (!PasswordHasher.verifySecret(sharedAuthKey, settings.sharedKeyHash, settings.sharedKeySalt)) {
+                recordFailedLoginAttempt(accountKey)
                 return Result.failure(IllegalArgumentException("Invalid shared authentication key."))
             }
 
             path = "admin_accounts/$accountKey"
             val accountSnap = db.collection("admin_accounts").document(accountKey).get().await()
             if (!accountSnap.exists()) {
+                recordFailedLoginAttempt(accountKey)
                 return Result.failure(IllegalArgumentException("Admin username or password is incorrect."))
             }
             val account = accountSnap.toObject(
@@ -548,12 +817,46 @@ class AdminAuthRepository(
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
             ) ?: return Result.failure(IllegalStateException("Invalid admin account record."))
 
-            if (!account.active) {
-                return Result.failure(IllegalStateException("This admin account has been deactivated by the Super Admin."))
+            if (account.isSoftDeleted) {
+                return Result.failure(IllegalStateException("This admin account has been removed by the Super Admin."))
+            }
+            when (account.statusEnum) {
+                AdminAccountStatus.PENDING -> return Result.failure(
+                    IllegalStateException("This account request is pending approval by biswo.py.")
+                )
+                AdminAccountStatus.REJECTED -> return Result.failure(
+                    IllegalStateException("This admin request was rejected by biswo.py.")
+                )
+                AdminAccountStatus.SUSPENDED -> return Result.failure(
+                    IllegalStateException("This admin account has been suspended by biswo.py.")
+                )
+                AdminAccountStatus.INACTIVE -> return Result.failure(
+                    IllegalStateException("This admin account has been deactivated by the Super Admin.")
+                )
+                AdminAccountStatus.ACTIVE -> if (!account.active) {
+                    return Result.failure(IllegalStateException("This admin account has been deactivated by the Super Admin."))
+                }
+            }
+            if (account.isLockedNow) {
+                return Result.failure(
+                    IllegalStateException("This admin account is temporarily locked. Contact biswo.py to unlock it.")
+                )
             }
 
             if (!PasswordHasher.verifySecret(password, account.passwordHash, account.passwordSalt)) {
-                return Result.failure(IllegalArgumentException("Admin username or password is incorrect."))
+                val (attempts, lockUntil) = recordFailedLoginAttempt(accountKey)
+                val suffix = if (lockUntil > now) {
+                    " Too many attempts — locked for 5 minutes."
+                } else {
+                    " (${MAX_FAILED_ATTEMPTS - attempts} attempt(s) left before lockout)."
+                }
+                return Result.failure(IllegalArgumentException("Admin username or password is incorrect.$suffix"))
+            }
+
+            if (account.isTempPasswordExpired) {
+                return Result.failure(
+                    IllegalStateException("Your temporary password has expired (24h limit). Ask biswo.py for a new temporary password.")
+                )
             }
 
             val googleEmail = user.email.orEmpty().trim().lowercase()
@@ -568,22 +871,36 @@ class AdminAuthRepository(
                 )
             }
 
-            val batch = db.batch()
-            if (account.linkedUid.isBlank()) {
-                batch.update(
-                    db.collection("admin_accounts").document(accountKey),
-                    mapOf(
-                        "linkedUid" to uid,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-            }
+            resetFailedLoginAttempts(accountKey)
 
             val enforcedRole = if (PicnicFinancialMath.isMasterSuperAdmin(account.email, account.username, account.accountKey)) {
                 AdminRole.SUPER_ADMIN.name
             } else {
                 AdminRole.ADMIN.name
             }
+            val effectivePermissions = AdminPermission.normalizeList(
+                account.permissions,
+                enforcedRole == AdminRole.SUPER_ADMIN.name
+            )
+            val clientLabel = currentClientLabel()
+
+            val batch = db.batch()
+            val acctUpdates = mutableMapOf<String, Any>(
+                "lastLoginAt" to FieldValue.serverTimestamp(),
+                "lastLoginClient" to clientLabel,
+                "failedAttempts" to 0,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (account.linkedUid.isBlank()) {
+                acctUpdates["linkedUid"] = uid
+            }
+            // Transparently upgrade legacy PBKDF2 hash to Argon2id on successful login
+            if (PasswordHasher.needsRehash(account.passwordHash)) {
+                val upgraded = PasswordHasher.hashSecret(password)
+                acctUpdates["passwordHash"] = upgraded.hash
+                acctUpdates["passwordSalt"] = upgraded.salt
+            }
+            batch.update(db.collection("admin_accounts").document(accountKey), acctUpdates)
 
             val adminDoc = db.collection("admins").document(uid)
             val existingAdmin = adminDoc.get().await()
@@ -597,24 +914,38 @@ class AdminAuthRepository(
                         "displayName" to account.displayName,
                         "email" to googleEmail,
                         "role" to enforcedRole,
+                        "permissions" to effectivePermissions,
+                        "sessionVersion" to account.sessionVersion,
+                        "mustChangePassword" to account.mustChangePassword,
                         "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            } else {
+                batch.update(
+                    adminDoc,
+                    mapOf(
+                        "displayName" to account.displayName,
+                        "email" to googleEmail,
+                        "role" to enforcedRole,
+                        "permissions" to effectivePermissions,
+                        "sessionVersion" to account.sessionVersion,
+                        "mustChangePassword" to account.mustChangePassword,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
             }
 
-            val logRef = db.collection("activity_logs").document(UUID.randomUUID().toString())
             batch.set(
-                logRef,
-                mapOf(
-                    "adminUid" to uid,
-                    "adminUsername" to account.username,
-                    "actionType" to "ADMIN_LOGIN",
-                    "entityType" to "ADMIN",
-                    "entityId" to uid,
-                    "summary" to "Admin ${account.username} unlocked workspace",
-                    "details" to "Verified username, password, and shared authentication key.",
-                    "createdAt" to FieldValue.serverTimestamp()
+                db.collection("activity_logs").document(UUID.randomUUID().toString()),
+                AdminGovernanceService.auditPayload(
+                    actorUid = uid,
+                    actorUsername = account.username,
+                    targetAccountKey = account.accountKey,
+                    actionType = "ADMIN_LOGIN",
+                    entityId = uid,
+                    summary = "Admin ${account.username} unlocked workspace",
+                    details = "Verified username, Argon2id/PBKDF2 password, and shared authentication key on $clientLabel."
                 )
             )
             batch.commit().await()
@@ -628,7 +959,10 @@ class AdminAuthRepository(
                     username = account.username,
                     displayName = account.displayName,
                     email = googleEmail.ifBlank { account.email },
-                    role = enforcedRole
+                    role = enforcedRole,
+                    permissions = effectivePermissions,
+                    sessionVersion = account.sessionVersion,
+                    mustChangePassword = account.mustChangePassword
                 )
             )
         } catch (e: CancellationException) {
@@ -639,6 +973,98 @@ class AdminAuthRepository(
         }
     }
 
+    suspend fun completeForcedPasswordChange(
+        currentAdmin: AdminSession,
+        currentTempPassword: String,
+        newPassword: String
+    ): Result<AdminSession> {
+        val path = "admin_accounts/${currentAdmin.accountKey}"
+        return try {
+            val uid = requireUserId()
+            val strengthError = PasswordHasher.validateStrongPassword(newPassword)
+            require(strengthError == null) { strengthError ?: "Password does not meet complexity rules." }
+            require(newPassword != currentTempPassword) { "New password must differ from temporary password." }
+
+            val snap = db.collection("admin_accounts").document(currentAdmin.accountKey).get().await()
+            val account = snap.toObject(AdminAccount::class.java)
+                ?: return Result.failure(IllegalStateException("Admin account not found."))
+
+            if (account.isTempPasswordExpired) {
+                return Result.failure(IllegalStateException("Your temporary password has expired. Ask biswo.py to generate a new one."))
+            }
+            if (!PasswordHasher.verifySecret(currentTempPassword, account.passwordHash, account.passwordSalt)) {
+                return Result.failure(IllegalArgumentException("Temporary password is incorrect."))
+            }
+
+            val hashed = PasswordHasher.hashSecret(newPassword)
+            val batch = db.batch()
+            batch.update(
+                db.collection("admin_accounts").document(currentAdmin.accountKey),
+                mapOf(
+                    "passwordHash" to hashed.hash,
+                    "passwordSalt" to hashed.salt,
+                    "mustChangePassword" to false,
+                    "tempPasswordExpiresAt" to FieldValue.delete(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                db.collection("admins").document(uid),
+                mapOf(
+                    "mustChangePassword" to false,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                db.collection("activity_logs").document(UUID.randomUUID().toString()),
+                AdminGovernanceService.auditPayload(
+                    actorUid = uid,
+                    actorUsername = currentAdmin.effectiveUsername,
+                    targetAccountKey = currentAdmin.accountKey,
+                    actionType = "TEMP_PASSWORD_CHANGED",
+                    entityId = currentAdmin.accountKey,
+                    summary = "Admin '${currentAdmin.effectiveUsername}' replaced temporary password",
+                    details = "Forced password rotation completed using Argon2id."
+                )
+            )
+            batch.commit().await()
+            Result.success(currentAdmin.copy(mustChangePassword = false))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeSessionStatus(uid: String, expectedVersion: Long): Flow<SessionStatus> = flow {
+        emitAll(
+            db.collection("admins").document(uid)
+                .snapshots()
+                .map { snap ->
+                    if (!snap.exists()) {
+                        SessionStatus.Revoked("Your admin session was revoked or invalidated by biswo.py.")
+                    } else {
+                        val session = snap.toObject(AdminSession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        if (session == null) {
+                            SessionStatus.Revoked("Your admin session is no longer valid.")
+                        } else if (session.sessionVersion != expectedVersion && !session.isMainSuperAdmin) {
+                            SessionStatus.Revoked("Your credentials or status changed. Please sign in again.")
+                        } else {
+                            SessionStatus.Active(session)
+                        }
+                    }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    emit(SessionStatus.Revoked("Session verification expired. Please sign in again."))
+                }
+        )
+    }
+
     fun observeSharedSettings(): Flow<SharedAuthSettings?> = flow {
         val uid = requireUserId()
         val path = "settings/shared_auth"
@@ -646,11 +1072,7 @@ class AdminAuthRepository(
             db.collection("settings").document("shared_auth")
                 .snapshots()
                 .map { it.toObject(SharedAuthSettings::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreExceptionOrNull>()
-                    handleStreamError(error, OperationType.GET, path, uid)
-                }
+                .catch { error -> handleStreamError(error, OperationType.GET, path, uid) }
         )
     }
 
@@ -662,17 +1084,31 @@ class AdminAuthRepository(
                 .snapshots()
                 .map { snap ->
                     snap.toObjects(AdminAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .filterNot { it.isSoftDeleted }
                         .map { acct ->
+                            val redactedHash = if (acct.passwordHash.isNotBlank()) "HASHED" else ""
+                            val redactedSalt = if (acct.passwordSalt.isNotBlank()) "SALTED" else ""
                             if (PicnicFinancialMath.isMasterSuperAdmin(acct.email, acct.username, acct.accountKey)) {
                                 acct.copy(
-                                    username = "biswo.py",
-                                    displayName = if (acct.displayName.isNotBlank() && acct.displayName != "Chief Organizer") acct.displayName else "biswo.py",
-                                    role = AdminRole.SUPER_ADMIN.name
+                                    username = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
+                                    displayName = if (acct.displayName.isNotBlank() && acct.displayName != "Chief Organizer") acct.displayName else PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
+                                    role = AdminRole.SUPER_ADMIN.name,
+                                    status = AdminAccountStatus.ACTIVE.name,
+                                    permissions = AdminPermission.ALL_KEYS,
+                                    passwordHash = redactedHash,
+                                    passwordSalt = redactedSalt
                                 )
                             } else if (acct.accountKey != "super_dummy" && acct.accountKey != "superadmin") {
-                                acct.copy(role = AdminRole.ADMIN.name)
+                                acct.copy(
+                                    role = AdminRole.ADMIN.name,
+                                    passwordHash = redactedHash,
+                                    passwordSalt = redactedSalt
+                                )
                             } else {
-                                acct
+                                acct.copy(
+                                    passwordHash = redactedHash,
+                                    passwordSalt = redactedSalt
+                                )
                             }
                         }
                         .sortedWith(compareByDescending<AdminAccount> { it.roleEnum == AdminRole.SUPER_ADMIN }.thenBy { it.username.lowercase() })
@@ -685,7 +1121,7 @@ class AdminAuthRepository(
         val settingsSnap = db.collection("settings").document("shared_auth").get().await()
         val superUid = settingsSnap.getString("superAdminUid")
         check(PicnicFinancialMath.canManageAdmins(currentAdmin, superUid)) {
-            "Only the Main Super User (Biswo) can add or remove users and super admins."
+            "403 Forbidden: Only the Main Super User (biswo.py) can manage admin accounts."
         }
     }
 
@@ -695,12 +1131,15 @@ class AdminAuthRepository(
         displayName: String,
         email: String,
         role: AdminRole,
-        initialPassword: String
+        initialPassword: String,
+        phone: String = "",
+        permissions: List<String> = AdminPermission.DEFAULT_STANDARD_KEYS
     ): Result<Unit> {
         val cleanUsername = username.trim()
         val accountKey = normalizeAccountKey(cleanUsername)
         val cleanEmail = email.trim().lowercase()
         val cleanDisplay = displayName.trim()
+        val cleanPhone = phone.trim()
         val path = "admin_accounts/$accountKey"
         return try {
             val uid = requireUserId()
@@ -737,6 +1176,7 @@ class AdminAuthRepository(
             }
 
             val enforcedRole = AdminRole.ADMIN
+            val normalizedPerms = AdminPermission.normalizeList(permissions, isSuperAdmin = false)
             val creatorUsername = currentAdmin.effectiveUsername
                 .ifBlank { PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME }
                 .take(40)
@@ -748,11 +1188,17 @@ class AdminAuthRepository(
                     "accountKey" to accountKey,
                     "username" to cleanUsername,
                     "displayName" to cleanDisplay,
+                    "phone" to cleanPhone,
                     "email" to cleanEmail,
                     "role" to enforcedRole.name,
                     "passwordHash" to hashed.hash,
                     "passwordSalt" to hashed.salt,
                     "active" to true,
+                    "status" to AdminAccountStatus.ACTIVE.name,
+                    "permissions" to normalizedPerms,
+                    "mustChangePassword" to false,
+                    "failedAttempts" to 0,
+                    "sessionVersion" to 1L,
                     "linkedUid" to "",
                     "createdByUsername" to creatorUsername,
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -761,15 +1207,15 @@ class AdminAuthRepository(
             )
             batch.set(
                 db.collection("activity_logs").document(UUID.randomUUID().toString()),
-                mapOf(
-                    "adminUid" to uid,
-                    "adminUsername" to creatorUsername,
-                    "actionType" to "ADMIN_CREATED",
-                    "entityType" to "ADMIN",
-                    "entityId" to accountKey,
-                    "summary" to "Created ${enforcedRole.label} account '$cleanUsername'",
-                    "details" to "Managed under biswo.py • Display name: $cleanDisplay${if (cleanEmail.isNotBlank()) ", Email: $cleanEmail" else ""}",
-                    "createdAt" to FieldValue.serverTimestamp()
+                AdminGovernanceService.auditPayload(
+                    actorUid = uid,
+                    actorUsername = creatorUsername,
+                    targetAccountKey = accountKey,
+                    actionType = "ADMIN_CREATED",
+                    entityId = accountKey,
+                    summary = "Created ${enforcedRole.label} account '$cleanUsername'",
+                    details = "Managed under biswo.py • Display name: $cleanDisplay${if (cleanEmail.isNotBlank()) ", Email: $cleanEmail" else ""}",
+                    newValues = "status=ACTIVE,permissions=${normalizedPerms.joinToString(",")}"
                 )
             )
             batch.commit().await()
@@ -787,7 +1233,8 @@ class AdminAuthRepository(
         target: AdminAccount,
         displayName: String,
         email: String,
-        newPassword: String?
+        newPassword: String?,
+        phone: String = target.phone
     ): Result<Unit> {
         val docKey = target.accountKey.ifBlank { target.id }
         val path = "admin_accounts/$docKey"
@@ -799,6 +1246,7 @@ class AdminAuthRepository(
             }
             val cleanDisplay = displayName.trim()
             val cleanEmail = email.trim().lowercase()
+            val cleanPhone = phone.trim()
             require(cleanDisplay.length in 1..80) { "Display name must be 1–80 characters." }
             require(cleanEmail.isBlank() || (cleanEmail.contains("@") && cleanEmail.substringAfter("@").contains("."))) {
                 "Enter a valid Google email address or leave blank."
@@ -825,12 +1273,15 @@ class AdminAuthRepository(
             val updates = mutableMapOf<String, Any>(
                 "displayName" to cleanDisplay,
                 "email" to cleanEmail,
+                "phone" to cleanPhone,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (!newPassword.isNullOrBlank()) {
                 val hashed = PasswordHasher.hashSecret(newPassword)
                 updates["passwordHash"] = hashed.hash
                 updates["passwordSalt"] = hashed.salt
+                updates["mustChangePassword"] = false
+                updates["sessionVersion"] = target.sessionVersion + 1L
             }
 
             val batch = db.batch()
@@ -839,28 +1290,34 @@ class AdminAuthRepository(
                 val linkedRef = db.collection("admins").document(target.linkedUid)
                 val linkedSnap = linkedRef.get().await()
                 if (linkedSnap.exists()) {
-                    batch.update(
-                        linkedRef,
-                        mapOf(
-                            "displayName" to cleanDisplay,
-                            "email" to cleanEmail,
-                            "updatedAt" to FieldValue.serverTimestamp()
+                    if (!newPassword.isNullOrBlank()) {
+                        // Invalidate active session immediately on password change
+                        batch.delete(linkedRef)
+                    } else {
+                        batch.update(
+                            linkedRef,
+                            mapOf(
+                                "displayName" to cleanDisplay,
+                                "email" to cleanEmail,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
                         )
-                    )
+                    }
                 }
             }
             val actor = currentAdmin.effectiveUsername.ifBlank { PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME }.take(40)
             batch.set(
                 db.collection("activity_logs").document(UUID.randomUUID().toString()),
-                mapOf(
-                    "adminUid" to uid,
-                    "adminUsername" to actor,
-                    "actionType" to "ADMIN_CONFIGURED",
-                    "entityType" to "ADMIN",
-                    "entityId" to docKey,
-                    "summary" to "Updated configuration for admin '${target.username}'",
-                    "details" to "Display: $cleanDisplay${if (cleanEmail.isNotBlank()) ", Email: $cleanEmail" else ", Email: Any"}${if (!newPassword.isNullOrBlank()) ", Password reset" else ""}",
-                    "createdAt" to FieldValue.serverTimestamp()
+                AdminGovernanceService.auditPayload(
+                    actorUid = uid,
+                    actorUsername = actor,
+                    targetAccountKey = docKey,
+                    actionType = "ADMIN_CONFIGURED",
+                    entityId = docKey,
+                    summary = "Updated configuration for admin '${target.username}'",
+                    details = "Display: $cleanDisplay${if (cleanEmail.isNotBlank()) ", Email: $cleanEmail" else ", Email: Any"}${if (!newPassword.isNullOrBlank()) ", Password reset (session revoked)" else ""}",
+                    oldValues = "display=${target.displayName},email=${target.email},phone=${target.phone}",
+                    newValues = "display=$cleanDisplay,email=$cleanEmail,phone=$cleanPhone"
                 )
             )
             batch.commit().await()
@@ -877,136 +1334,66 @@ class AdminAuthRepository(
         currentAdmin: AdminSession,
         target: AdminAccount,
         active: Boolean
-    ): Result<Unit> {
-        val docKey = target.accountKey.ifBlank { target.id }
-        val path = "admin_accounts/$docKey"
-        return try {
-            val uid = requireUserId()
-            requireMainSuperAdmin(currentAdmin)
-            require(target.linkedUid != uid) { "You cannot deactivate your own active Super Admin account." }
-            require(!PicnicFinancialMath.isMasterSuperAdmin(target.email, target.username, target.accountKey)) {
-                "The Main Super User (Biswo) cannot be deactivated."
-            }
+    ): Result<Unit> = governance.setLifecycleStatus(
+        currentAdmin = currentAdmin,
+        target = target,
+        newStatus = if (active) AdminAccountStatus.ACTIVE else AdminAccountStatus.INACTIVE
+    )
 
-            val batch = db.batch()
-            batch.update(
-                db.collection("admin_accounts").document(docKey),
-                mapOf(
-                    "active" to active,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            if (!active && target.linkedUid.isNotBlank()) {
-                val linkedSnap = db.collection("admins").document(target.linkedUid).get().await()
-                if (linkedSnap.exists()) {
-                    batch.delete(linkedSnap.reference)
-                }
-            } else if (active && target.linkedUid.isNotBlank()) {
-                val linkedRef = db.collection("admins").document(target.linkedUid)
-                val linkedSnap = linkedRef.get().await()
-                if (!linkedSnap.exists()) {
-                    batch.set(
-                        linkedRef,
-                        mapOf(
-                            "uid" to target.linkedUid,
-                            "accountKey" to docKey,
-                            "username" to target.username,
-                            "displayName" to target.displayName,
-                            "email" to target.email,
-                            "role" to AdminRole.ADMIN.name,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                } else {
-                    batch.update(
-                        linkedRef,
-                        mapOf(
-                            "role" to AdminRole.ADMIN.name,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-            }
-            batch.set(
-                db.collection("activity_logs").document(UUID.randomUUID().toString()),
-                mapOf(
-                    "adminUid" to uid,
-                    "adminUsername" to currentAdmin.username,
-                    "actionType" to if (active) "ADMIN_ACTIVATED" else "ADMIN_DEACTIVATED",
-                    "entityType" to "ADMIN",
-                    "entityId" to docKey,
-                    "summary" to "${if (active) "Activated" else "Deactivated"} admin '${target.username}'",
-                    "details" to "Role: ${target.roleEnum.label}",
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
+    suspend fun setAdminLifecycleStatus(
+        currentAdmin: AdminSession,
+        target: AdminAccount,
+        newStatus: AdminAccountStatus
+    ): Result<Unit> = governance.setLifecycleStatus(currentAdmin, target, newStatus)
+
+    suspend fun approvePendingAdmin(
+        currentAdmin: AdminSession,
+        target: AdminAccount,
+        permissions: List<String> = AdminPermission.DEFAULT_STANDARD_KEYS
+    ): Result<Unit> = governance.approvePendingAdmin(currentAdmin, target, permissions)
+
+    suspend fun rejectPendingAdmin(
+        currentAdmin: AdminSession,
+        target: AdminAccount,
+        reason: String = ""
+    ): Result<Unit> = governance.rejectPendingAdmin(currentAdmin, target, reason)
+
+    suspend fun resetAdminPassword(
+        currentAdmin: AdminSession,
+        target: AdminAccount,
+        newPassword: String,
+        superAdminPassword: String
+    ): Result<Unit> = governance.resetPassword(currentAdmin, target, newPassword, superAdminPassword)
+
+    suspend fun generateTemporaryPassword(
+        currentAdmin: AdminSession,
+        target: AdminAccount,
+        superAdminPassword: String
+    ): Result<TemporaryPasswordResult> =
+        governance.generateTemporaryPassword(currentAdmin, target, superAdminPassword)
+
+    suspend fun updateAdminPermissions(
+        currentAdmin: AdminSession,
+        target: AdminAccount,
+        permissions: List<String>,
+        superAdminPassword: String
+    ): Result<Unit> = governance.updatePermissions(currentAdmin, target, permissions, superAdminPassword)
+
+    suspend fun unlockAdminAccount(
+        currentAdmin: AdminSession,
+        target: AdminAccount
+    ): Result<Unit> = governance.unlockAdminAccount(currentAdmin, target)
+
+    suspend fun softDeleteAdminAccount(
+        currentAdmin: AdminSession,
+        target: AdminAccount,
+        superAdminPassword: String?
+    ): Result<Unit> = governance.softDeleteAdmin(currentAdmin, target, superAdminPassword)
 
     suspend fun deleteAdminAccount(
         currentAdmin: AdminSession,
         target: AdminAccount
-    ): Result<Unit> {
-        val docKey = target.accountKey.ifBlank { target.id }
-        val path = "admin_accounts/$docKey"
-        return try {
-            val uid = requireUserId()
-            requireMainSuperAdmin(currentAdmin)
-            require(target.linkedUid != uid) { "You cannot delete your own active Super Admin account." }
-            require(!PicnicFinancialMath.isMasterSuperAdmin(target.email, target.username, target.accountKey)) {
-                "The Main Super User (Biswo) cannot be deleted."
-            }
-
-            val batch = db.batch()
-            val acctSnap = db.collection("admin_accounts").document(docKey).get().await()
-            if (acctSnap.exists()) {
-                batch.delete(acctSnap.reference)
-            }
-            val deletedAdminIds = mutableSetOf<String>()
-            if (target.linkedUid.isNotBlank() && target.linkedUid != uid) {
-                val linkedSnap = db.collection("admins").document(target.linkedUid).get().await()
-                if (linkedSnap.exists()) {
-                    batch.delete(linkedSnap.reference)
-                    deletedAdminIds.add(linkedSnap.id)
-                }
-            }
-            // Also sweep any orphaned admins docs matching this accountKey so deactivated or stale sessions never block removal
-            val matchingAdmins = db.collection("admins").whereEqualTo("accountKey", docKey).get().await()
-            matchingAdmins.documents.forEach { doc ->
-                if (doc.id != uid && deletedAdminIds.add(doc.id)) {
-                    batch.delete(doc.reference)
-                }
-            }
-            batch.set(
-                db.collection("activity_logs").document(UUID.randomUUID().toString()),
-                mapOf(
-                    "adminUid" to uid,
-                    "adminUsername" to currentAdmin.username,
-                    "actionType" to "ADMIN_DELETED",
-                    "entityType" to "ADMIN",
-                    "entityId" to docKey,
-                    "summary" to "Deleted admin account '${target.username}'",
-                    "details" to "Removed admin credentials and session mapping.",
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
+    ): Result<Unit> = governance.softDeleteAdmin(currentAdmin, target, superAdminPassword = null)
 
     private suspend fun reclaimSoleSuperAdminOwnership(biswoUid: String, currentSettings: SharedAuthSettings?) {
         try {
@@ -1102,20 +1489,21 @@ class AdminAuthRepository(
                 mapOf(
                     "passwordHash" to hashed.hash,
                     "passwordSalt" to hashed.salt,
+                    "mustChangePassword" to false,
+                    "tempPasswordExpiresAt" to FieldValue.delete(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
             batch.set(
                 db.collection("activity_logs").document(UUID.randomUUID().toString()),
-                mapOf(
-                    "adminUid" to uid,
-                    "adminUsername" to currentAdmin.username,
-                    "actionType" to "PASSWORD_CHANGED",
-                    "entityType" to "ADMIN",
-                    "entityId" to currentAdmin.accountKey,
-                    "summary" to "Admin '${currentAdmin.username}' changed password",
-                    "details" to "Password updated with fresh PBKDF2 salt.",
-                    "createdAt" to FieldValue.serverTimestamp()
+                AdminGovernanceService.auditPayload(
+                    actorUid = uid,
+                    actorUsername = currentAdmin.effectiveUsername,
+                    targetAccountKey = currentAdmin.accountKey,
+                    actionType = "PASSWORD_CHANGED",
+                    entityId = currentAdmin.accountKey,
+                    summary = "Admin '${currentAdmin.effectiveUsername}' changed password",
+                    details = "Password upgraded and hashed with Argon2id."
                 )
             )
             batch.commit().await()
@@ -1160,16 +1548,20 @@ class AdminAuthRepository(
                 db.collection("activity_logs").document(UUID.randomUUID().toString()),
                 mapOf(
                     "adminUid" to uid,
-                    "adminUsername" to currentAdmin.username,
+                    "adminUsername" to currentAdmin.effectiveUsername,
+                    "actorUsername" to currentAdmin.effectiveUsername,
+                    "targetAccountKey" to "shared_auth",
                     "actionType" to if (!newSharedKey.isNullOrBlank()) "SHARED_KEY_UPDATED" else "SETTINGS_UPDATED",
                     "entityType" to "SETTINGS",
                     "entityId" to "shared_auth",
                     "summary" to if (!newSharedKey.isNullOrBlank()) {
-                        "Shared authentication key & workspace updated by ${currentAdmin.username}"
+                        "Shared authentication key & workspace updated by ${currentAdmin.effectiveUsername}"
                     } else {
-                        "Workspace settings updated by ${currentAdmin.username}"
+                        "Workspace settings updated by ${currentAdmin.effectiveUsername}"
                     },
                     "details" to "Workspace: ${workspaceName.trim()}, Currency: $cleanCurrency",
+                    "clientInfo" to currentClientLabel(),
+                    "result" to "SUCCESS",
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             )
@@ -1185,18 +1577,17 @@ class AdminAuthRepository(
 
     suspend fun logSignOut(currentAdmin: AdminSession?) {
         val uid = auth.currentUser?.uid ?: return
-        val username = currentAdmin?.username ?: auth.currentUser?.email ?: "admin"
+        val username = currentAdmin?.effectiveUsername ?: auth.currentUser?.email ?: "admin"
         try {
             db.collection("activity_logs").document(UUID.randomUUID().toString()).set(
-                mapOf(
-                    "adminUid" to uid,
-                    "adminUsername" to username,
-                    "actionType" to "ADMIN_LOGOUT",
-                    "entityType" to "ADMIN",
-                    "entityId" to uid,
-                    "summary" to "Admin $username signed out",
-                    "details" to "Closed authenticated session.",
-                    "createdAt" to FieldValue.serverTimestamp()
+                AdminGovernanceService.auditPayload(
+                    actorUid = uid,
+                    actorUsername = username,
+                    targetAccountKey = currentAdmin?.accountKey ?: uid,
+                    actionType = "ADMIN_LOGOUT",
+                    entityId = uid,
+                    summary = "Admin $username signed out",
+                    details = "Closed authenticated session."
                 )
             ).await()
         } catch (e: CancellationException) {
@@ -1208,7 +1599,7 @@ class AdminAuthRepository(
 
     private fun handleStreamError(error: Throwable, op: OperationType, path: String, expectedUid: String): Nothing {
         val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<com.google.firebase.firestore.FirebaseFirestoreException>()
+            .filterIsInstance<FirebaseFirestoreException>()
             .firstOrNull()
         if (firestoreError == null && error is CancellationException) throw error
         val exceptionToLog = firestoreError ?: (error as? Exception)
@@ -1218,5 +1609,3 @@ class AdminAuthRepository(
         throw error
     }
 }
-
-private typealias FirebaseFirestoreExceptionOrNull = com.google.firebase.firestore.FirebaseFirestoreException

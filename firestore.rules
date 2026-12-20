@@ -58,6 +58,19 @@ service cloud.firestore {
               get(/databases/$(database)/documents/settings/shared_auth).data.superAdminUid == request.auth.uid);
     }
 
+    function hasPermission(perm) {
+      return isMainSuperAdmin() ||
+             isSuperAdmin() ||
+             (isAdmin() &&
+              (!('permissions' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
+               (get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions is list &&
+                perm in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions)));
+    }
+
+    function isBiswoAccount(data) {
+      return data.accountKey == 'biswo' || data.email.lower() == 'biswoprakash337@gmail.com';
+    }
+
     // --- ENTITY VALIDATION HELPERS ---
     function isValidSharedAuth(data) {
       return data.workspaceName is string && data.workspaceName.size() >= 2 && data.workspaceName.size() <= 80 &&
@@ -74,11 +87,23 @@ service cloud.firestore {
       return isValidAccountKey(data.accountKey) &&
              data.username is string && data.username.size() >= 3 && data.username.size() <= 40 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
              data.email is string && data.email.size() <= 150 &&
              data.role in ['SUPER_ADMIN', 'ADMIN'] &&
              data.passwordHash is string && data.passwordHash.size() >= 16 && data.passwordHash.size() <= 200 &&
              data.passwordSalt is string && data.passwordSalt.size() >= 8 && data.passwordSalt.size() <= 100 &&
              data.active is bool &&
+             (!('status' in data) || data.status in ['PENDING', 'ACTIVE', 'INACTIVE', 'SUSPENDED', 'REJECTED']) &&
+             (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 20)) &&
+             (!('mustChangePassword' in data) || data.mustChangePassword is bool) &&
+             (!('tempPasswordExpiresAt' in data) || data.tempPasswordExpiresAt is timestamp) &&
+             (!('failedAttempts' in data) || (data.failedAttempts is int && data.failedAttempts >= 0)) &&
+             (!('lockedUntil' in data) || data.lockedUntil is timestamp) &&
+             (!('lastLoginAt' in data) || isValidTimestamp(data.lastLoginAt)) &&
+             (!('lastLoginClient' in data) || (data.lastLoginClient is string && data.lastLoginClient.size() <= 120)) &&
+             (!('sessionVersion' in data) || (data.sessionVersion is int && data.sessionVersion >= 1)) &&
+             (!('deletedAt' in data) || isValidTimestamp(data.deletedAt)) &&
+             (!('deletedBy' in data) || (data.deletedBy is string && data.deletedBy.size() <= 60)) &&
              data.linkedUid is string && data.linkedUid.size() <= 128 &&
              data.createdByUsername is string && data.createdByUsername.size() >= 1 && data.createdByUsername.size() <= 40 &&
              isValidTimestamp(data.createdAt) &&
@@ -92,6 +117,9 @@ service cloud.firestore {
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
              data.email is string && data.email.size() <= 150 &&
              data.role in ['SUPER_ADMIN', 'ADMIN'] &&
+             (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 20)) &&
+             (!('sessionVersion' in data) || (data.sessionVersion is int && data.sessionVersion >= 1)) &&
+             (!('mustChangePassword' in data) || data.mustChangePassword is bool) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -193,6 +221,12 @@ service cloud.firestore {
              data.entityId is string && data.entityId.size() <= 128 &&
              data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 200 &&
              data.details is string && data.details.size() <= 500 &&
+             (!('actorUsername' in data) || (data.actorUsername is string && data.actorUsername.size() <= 40)) &&
+             (!('targetAccountKey' in data) || (data.targetAccountKey is string && data.targetAccountKey.size() <= 60)) &&
+             (!('oldValues' in data) || (data.oldValues is string && data.oldValues.size() <= 500)) &&
+             (!('newValues' in data) || (data.newValues is string && data.newValues.size() <= 500)) &&
+             (!('clientInfo' in data) || (data.clientInfo is string && data.clientInfo.size() <= 120)) &&
+             (!('result' in data) || data.result in ['SUCCESS', 'DENIED']) &&
              isValidTimestamp(data.createdAt);
     }
 
@@ -218,16 +252,21 @@ service cloud.firestore {
     }
 
     match /admin_accounts/{accountKey} {
-      allow get: if isAdmin() || isEmailVerified();
-      allow list: if isAdmin() ||
+      allow get: if isMainSuperAdmin() ||
+                    resource == null ||
+                    resource.data.linkedUid == request.auth.uid ||
+                    (isEmailVerified() &&
+                     request.auth.token.email is string &&
+                     (resource.data.email == '' || resource.data.email.lower() == request.auth.token.email.lower()));
+      allow list: if isMainSuperAdmin() ||
                      (isEmailVerified() &&
                       request.auth.token.email is string &&
-                      resource.data.email == request.auth.token.email.lower());
+                      resource.data.email.lower() == request.auth.token.email.lower());
       allow create: if isValidAccountKey(accountKey) &&
                        isValidAdminAccount(incoming()) &&
                        incoming().accountKey == accountKey &&
                        incoming().keys().hasAll(['accountKey', 'username', 'displayName', 'email', 'role', 'passwordHash', 'passwordSalt', 'active', 'linkedUid', 'createdByUsername', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['accountKey', 'username', 'displayName', 'email', 'role', 'passwordHash', 'passwordSalt', 'active', 'linkedUid', 'createdByUsername', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['accountKey', 'username', 'displayName', 'phone', 'email', 'role', 'passwordHash', 'passwordSalt', 'active', 'status', 'permissions', 'mustChangePassword', 'tempPasswordExpiresAt', 'failedAttempts', 'lockedUntil', 'lastLoginAt', 'lastLoginClient', 'sessionVersion', 'deletedAt', 'deletedBy', 'linkedUid', 'createdByUsername', 'createdAt', 'updatedAt']) &&
                        (
                          isMainSuperAdmin() ||
                          (
@@ -245,10 +284,20 @@ service cloud.firestore {
                          ) ||
                          (
                            isEmailVerified() &&
+                           !exists(/databases/$(database)/documents/settings/shared_auth) &&
                            incoming().role == 'ADMIN' &&
                            incoming().linkedUid == request.auth.uid &&
-                           incoming().active == true &&
-                           existsAfter(/databases/$(database)/documents/settings/shared_auth)
+                           incoming().active == true
+                         ) ||
+                         (
+                           isEmailVerified() &&
+                           existsAfter(/databases/$(database)/documents/settings/shared_auth) &&
+                           incoming().role == 'ADMIN' &&
+                           incoming().active == false &&
+                           incoming().status == 'PENDING' &&
+                           incoming().linkedUid == '' &&
+                           request.auth.token.email is string &&
+                           incoming().email.lower() == request.auth.token.email.lower()
                          )
                        );
       allow update: if isValidAccountKey(accountKey) &&
@@ -261,45 +310,61 @@ service cloud.firestore {
                          (
                            isMainSuperAdmin() &&
                            (
-                             (existing().accountKey != 'biswo' && existing().email.lower() != 'biswoprakash337@gmail.com') ||
-                             isMasterSuperAdminEmail()
+                             !isBiswoAccount(existing()) ||
+                             (
+                               isMasterSuperAdminEmail() &&
+                               incoming().active == true &&
+                               (!('status' in incoming()) || incoming().status == 'ACTIVE') &&
+                               incoming().role == 'SUPER_ADMIN' &&
+                               !('deletedAt' in incoming())
+                             )
                            )
                          ) ||
                          (
                            isAdmin() &&
                            existing().linkedUid == request.auth.uid &&
+                           existing().active == true &&
+                           !('deletedAt' in existing()) &&
                            incoming().role == existing().role &&
                            incoming().active == existing().active &&
+                           (!('status' in existing()) || incoming().status == existing().status) &&
+                           (!('permissions' in existing()) || incoming().permissions == existing().permissions) &&
+                           (!('sessionVersion' in existing()) || incoming().sessionVersion == existing().sessionVersion) &&
                            incoming().linkedUid == existing().linkedUid &&
                            incoming().email == existing().email &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'passwordHash', 'passwordSalt', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'passwordHash', 'passwordSalt', 'mustChangePassword', 'tempPasswordExpiresAt', 'lastLoginAt', 'lastLoginClient', 'failedAttempts', 'updatedAt'])
                          ) ||
                          (
                            isEmailVerified() &&
                            existing().active == true &&
+                           (!('status' in existing()) || existing().status == 'ACTIVE') &&
+                           !('deletedAt' in existing()) &&
                            existing().linkedUid == '' &&
                            (existing().email == '' || (request.auth.token.email is string && existing().email.lower() == request.auth.token.email.lower())) &&
                            incoming().role == existing().role &&
                            incoming().active == existing().active &&
+                           (!('status' in existing()) || incoming().status == existing().status) &&
+                           (!('permissions' in existing()) || incoming().permissions == existing().permissions) &&
+                           (!('sessionVersion' in existing()) || incoming().sessionVersion == existing().sessionVersion) &&
+                           incoming().email == existing().email &&
                            incoming().linkedUid == request.auth.uid &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'passwordHash', 'passwordSalt', 'lastLoginAt', 'lastLoginClient', 'failedAttempts', 'updatedAt'])
                          )
                        );
       allow delete: if isMainSuperAdmin() &&
                        existing().linkedUid != request.auth.uid &&
-                       existing().accountKey != 'biswo' &&
-                       existing().email.lower() != 'biswoprakash337@gmail.com';
+                       !isBiswoAccount(existing());
     }
 
     match /admins/{uid} {
-      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isSignedIn() && (request.auth.uid == uid || isMainSuperAdmin() || isAdmin());
+      allow list: if isMainSuperAdmin() || isAdmin();
       allow create: if isEmailVerified() &&
                        isValidId(uid) &&
                        isValidAdminSession(incoming()) &&
                        incoming().uid == uid &&
                        incoming().keys().hasAll(['uid', 'accountKey', 'username', 'displayName', 'email', 'role', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['uid', 'accountKey', 'username', 'displayName', 'email', 'role', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'accountKey', 'username', 'displayName', 'email', 'role', 'permissions', 'sessionVersion', 'mustChangePassword', 'createdAt', 'updatedAt']) &&
                        (
                          isMainSuperAdmin() ||
                          (
@@ -309,14 +374,22 @@ service cloud.firestore {
                          ) ||
                          (
                            request.auth.uid == uid &&
+                           !exists(/databases/$(database)/documents/settings/shared_auth) &&
                            incoming().role == 'ADMIN' &&
-                           existsAfter(/databases/$(database)/documents/settings/shared_auth)
+                           getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data.linkedUid == uid &&
+                           getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data.active == true
                          ) ||
                          (
                            request.auth.uid == uid &&
                            getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data.active == true &&
+                           (!('status' in getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data) ||
+                            getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data.status == 'ACTIVE') &&
+                           !('deletedAt' in getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data) &&
                            getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data.linkedUid == uid &&
-                           incoming().role == getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data.role
+                           incoming().role == getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data.role &&
+                           (!('permissions' in incoming()) ||
+                            !('permissions' in getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data) ||
+                            incoming().permissions == getAfter(/databases/$(database)/documents/admin_accounts/$(incoming().accountKey)).data.permissions)
                          )
                        );
       allow update: if isValidId(uid) &&
@@ -326,30 +399,34 @@ service cloud.firestore {
                        incoming().username == existing().username &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         isMainSuperAdmin() ||
+                         (
+                           isMainSuperAdmin() &&
+                           (!isBiswoAccount(existing()) || incoming().role == 'SUPER_ADMIN')
+                         ) ||
                          (
                            isAdmin() &&
                            request.auth.uid == uid &&
                            incoming().role == existing().role &&
+                           (!('permissions' in existing()) || incoming().permissions == existing().permissions) &&
+                           (!('sessionVersion' in existing()) || incoming().sessionVersion == existing().sessionVersion) &&
                            incoming().email == existing().email &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'mustChangePassword', 'updatedAt'])
                          )
                        );
       allow delete: if isMainSuperAdmin() &&
                        uid != request.auth.uid &&
-                       existing().accountKey != 'biswo' &&
-                       existing().email.lower() != 'biswoprakash337@gmail.com';
+                       !isBiswoAccount(existing());
     }
 
     match /picnic_plans/{planId} {
-      allow get, list: if isAdmin();
-      allow create: if isAdmin() &&
+      allow get, list: if hasPermission('view_plans') || hasPermission('manage_plans');
+      allow create: if hasPermission('manage_plans') &&
                        isValidId(planId) &&
                        isValidPicnicPlan(incoming()) &&
                        incoming().createdByUid == request.auth.uid &&
                        incoming().keys().hasAll(['name', 'destination', 'picnicDate', 'startTime', 'returnTime', 'startingLocation', 'transportationDetails', 'estimatedBudget', 'perPersonContribution', 'foodMenu', 'activities', 'specialInstructions', 'description', 'status', 'archived', 'createdByUid', 'createdByUsername', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['name', 'destination', 'picnicDate', 'startTime', 'returnTime', 'startingLocation', 'transportationDetails', 'estimatedBudget', 'perPersonContribution', 'foodMenu', 'activities', 'specialInstructions', 'description', 'status', 'archived', 'createdByUid', 'createdByUsername', 'createdAt', 'updatedAt']);
-      allow update: if isAdmin() &&
+      allow update: if hasPermission('manage_plans') &&
                        isValidId(planId) &&
                        isValidPicnicPlan(incoming()) &&
                        incoming().createdByUid == existing().createdByUid &&
@@ -357,19 +434,19 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        (isSuperAdmin() || existing().createdByUid == request.auth.uid) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'destination', 'picnicDate', 'startTime', 'returnTime', 'startingLocation', 'transportationDetails', 'estimatedBudget', 'perPersonContribution', 'foodMenu', 'activities', 'specialInstructions', 'description', 'status', 'archived', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(planId) &&
+      allow delete: if hasPermission('manage_plans') && isValidId(planId) &&
                        (isSuperAdmin() || existing().createdByUid == request.auth.uid);
     }
 
     match /participants/{participantId} {
-      allow get, list: if isAdmin();
-      allow create: if isAdmin() &&
+      allow get, list: if hasPermission('view_participants') || hasPermission('manage_participants');
+      allow create: if hasPermission('manage_participants') &&
                        isValidId(participantId) &&
                        isValidParticipant(incoming()) &&
                        incoming().createdByUid == request.auth.uid &&
                        incoming().keys().hasAll(['fullName', 'phone', 'address', 'registrationDate', 'notes', 'archived', 'createdByUid', 'createdByUsername', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['fullName', 'phone', 'address', 'registrationDate', 'notes', 'attendanceStatus', 'archived', 'createdByUid', 'createdByUsername', 'createdAt', 'updatedAt']);
-      allow update: if isAdmin() &&
+      allow update: if hasPermission('manage_participants') &&
                        isValidId(participantId) &&
                        isValidParticipant(incoming()) &&
                        incoming().createdByUid == existing().createdByUid &&
@@ -377,13 +454,13 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        (isSuperAdmin() || existing().createdByUid == request.auth.uid) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'address', 'registrationDate', 'notes', 'attendanceStatus', 'archived', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(participantId) &&
+      allow delete: if hasPermission('manage_participants') && isValidId(participantId) &&
                        (isSuperAdmin() || existing().createdByUid == request.auth.uid);
     }
 
     match /picnic_participants/{registrationId} {
-      allow get, list: if isAdmin();
-      allow create: if isAdmin() &&
+      allow get, list: if hasPermission('view_participants') || hasPermission('manage_participants') || hasPermission('view_payments') || hasPermission('manage_payments');
+      allow create: if (hasPermission('manage_participants') || hasPermission('manage_payments')) &&
                        isValidId(registrationId) &&
                        isValidPicnicParticipant(incoming()) &&
                        incoming().createdByUid == request.auth.uid &&
@@ -391,7 +468,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly(['picnicPlanId', 'picnicPlanName', 'participantId', 'participantName', 'registrationDate', 'amountPayable', 'amountPaid', 'remainingBalance', 'paymentStatus', 'attendanceStatus', 'notes', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
                        existsAfter(/databases/$(database)/documents/picnic_plans/$(incoming().picnicPlanId)) &&
                        existsAfter(/databases/$(database)/documents/participants/$(incoming().participantId));
-      allow update: if isAdmin() &&
+      allow update: if (hasPermission('manage_participants') || hasPermission('manage_payments')) &&
                        isValidId(registrationId) &&
                        isValidPicnicParticipant(incoming()) &&
                        incoming().picnicPlanId == existing().picnicPlanId &&
@@ -399,20 +476,20 @@ service cloud.firestore {
                        incoming().createdByUid == existing().createdByUid &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['picnicPlanName', 'participantName', 'registrationDate', 'amountPayable', 'amountPaid', 'remainingBalance', 'paymentStatus', 'attendanceStatus', 'notes', 'active', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(registrationId) &&
+      allow delete: if (hasPermission('manage_participants') || hasPermission('manage_payments')) && isValidId(registrationId) &&
                        (isSuperAdmin() || existing().createdByUid == request.auth.uid);
     }
 
     match /payments/{paymentId} {
-      allow get, list: if isAdmin();
-      allow create: if isAdmin() &&
+      allow get, list: if hasPermission('view_payments') || hasPermission('manage_payments');
+      allow create: if hasPermission('manage_payments') &&
                        isValidId(paymentId) &&
                        isValidPayment(incoming()) &&
                        incoming().recordedByUid == request.auth.uid &&
                        incoming().keys().hasAll(['transactionCode', 'picnicPlanId', 'picnicPlanName', 'participantId', 'participantName', 'registrationId', 'amount', 'paymentDate', 'method', 'reference', 'description', 'overpaymentAuthorized', 'recordedByUid', 'recordedByUsername', 'voided', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['transactionCode', 'picnicPlanId', 'picnicPlanName', 'participantId', 'participantName', 'registrationId', 'amount', 'paymentDate', 'method', 'reference', 'description', 'overpaymentAuthorized', 'recordedByUid', 'recordedByUsername', 'voided', 'createdAt', 'updatedAt']) &&
                        existsAfter(/databases/$(database)/documents/picnic_participants/$(incoming().registrationId));
-      allow update: if isAdmin() &&
+      allow update: if hasPermission('manage_payments') &&
                        isValidId(paymentId) &&
                        isValidPayment(incoming()) &&
                        incoming().transactionCode == existing().transactionCode &&
@@ -422,20 +499,20 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        (isSuperAdmin() || existing().recordedByUid == request.auth.uid) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['picnicPlanName', 'participantName', 'amount', 'paymentDate', 'method', 'reference', 'description', 'overpaymentAuthorized', 'recordedByUid', 'recordedByUsername', 'voided', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(paymentId) &&
+      allow delete: if hasPermission('manage_payments') && isValidId(paymentId) &&
                        (isSuperAdmin() || existing().recordedByUid == request.auth.uid);
     }
 
     match /expenses/{expenseId} {
-      allow get, list: if isAdmin();
-      allow create: if isAdmin() &&
+      allow get, list: if hasPermission('view_expenses') || hasPermission('manage_expenses');
+      allow create: if hasPermission('manage_expenses') &&
                        isValidId(expenseId) &&
                        isValidExpense(incoming()) &&
                        incoming().addedByUid == request.auth.uid &&
                        incoming().keys().hasAll(['title', 'category', 'amount', 'expenseDate', 'paidTo', 'description', 'picnicPlanId', 'picnicPlanName', 'addedByUid', 'addedByUsername', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['title', 'category', 'amount', 'expenseDate', 'paidTo', 'description', 'picnicPlanId', 'picnicPlanName', 'addedByUid', 'addedByUsername', 'createdAt', 'updatedAt']) &&
                        existsAfter(/databases/$(database)/documents/picnic_plans/$(incoming().picnicPlanId));
-      allow update: if isAdmin() &&
+      allow update: if hasPermission('manage_expenses') &&
                        isValidId(expenseId) &&
                        isValidExpense(incoming()) &&
                        incoming().addedByUid == existing().addedByUid &&
@@ -443,19 +520,20 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        (isSuperAdmin() || existing().addedByUid == request.auth.uid) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'amount', 'expenseDate', 'paidTo', 'description', 'picnicPlanId', 'picnicPlanName', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(expenseId) &&
+      allow delete: if hasPermission('manage_expenses') && isValidId(expenseId) &&
                        (isSuperAdmin() || existing().addedByUid == request.auth.uid);
     }
 
     match /activity_logs/{logId} {
-      allow get, list: if isAdmin();
+      allow get, list: if hasPermission('view_activity_logs') || isMainSuperAdmin() || isSuperAdmin();
       allow create: if isEmailVerified() &&
                        isValidId(logId) &&
                        isValidActivityLog(incoming()) &&
                        incoming().adminUid == request.auth.uid &&
                        incoming().keys().hasAll(['adminUid', 'adminUsername', 'actionType', 'entityType', 'entityId', 'summary', 'details', 'createdAt']) &&
-                       incoming().keys().hasOnly(['adminUid', 'adminUsername', 'actionType', 'entityType', 'entityId', 'summary', 'details', 'createdAt']) &&
+                       incoming().keys().hasOnly(['adminUid', 'adminUsername', 'actorUsername', 'targetAccountKey', 'actionType', 'entityType', 'entityId', 'summary', 'details', 'oldValues', 'newValues', 'clientInfo', 'result', 'createdAt']) &&
                        (
+                         isMainSuperAdmin() ||
                          isAdmin() ||
                          existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
                        );

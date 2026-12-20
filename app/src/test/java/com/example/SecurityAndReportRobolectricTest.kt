@@ -44,6 +44,35 @@ class SecurityAndReportRobolectricTest {
         assertFalse(PasswordHasher.verifySecret("WrongKey", h1.hash, h1.salt))
         assertFalse(PasswordHasher.verifySecret("", h1.hash, h1.salt))
         assertFalse(PasswordHasher.verifySecret("PicnicKey#2026", "bad_hash", h1.salt))
+        assertTrue(h1.hash.startsWith("argon2id$"))
+        assertFalse(PasswordHasher.needsRehash(h1.hash))
+    }
+
+    @Test
+    fun `legacy pbkdf2 hashes verify and trigger transparent upgrade to argon2id`() {
+        val legacy = PasswordHasher.hashLegacyPbkdf2ForTest("OldAdminPass9")
+        assertFalse(legacy.hash.startsWith("argon2id$"))
+        assertTrue(PasswordHasher.needsRehash(legacy.hash))
+        assertTrue(PasswordHasher.verifySecret("OldAdminPass9", legacy.hash, legacy.salt))
+        assertFalse(PasswordHasher.verifySecret("WrongPass", legacy.hash, legacy.salt))
+    }
+
+    @Test
+    fun `temporary password generator and strength validator enforce complexity`() {
+        val tmp1 = PasswordHasher.generateTemporaryPassword()
+        val tmp2 = PasswordHasher.generateTemporaryPassword()
+        assertNotEquals(tmp1, tmp2)
+        assertTrue(tmp1.length >= 14)
+        assertTrue(tmp1.any { it.isUpperCase() })
+        assertTrue(tmp1.any { it.isLowerCase() })
+        assertTrue(tmp1.any { it.isDigit() })
+        assertEquals(null, PasswordHasher.validateStrongPassword(tmp1))
+
+        assertTrue(PasswordHasher.validateStrongPassword("short1A") != null)
+        assertTrue(PasswordHasher.validateStrongPassword("alllowercase1") != null)
+        assertTrue(PasswordHasher.validateStrongPassword("ALLUPPERCASE1") != null)
+        assertTrue(PasswordHasher.validateStrongPassword("NoDigitsHere") != null)
+        assertEquals(null, PasswordHasher.validateStrongPassword("StrongPass2026"))
     }
 
     private fun sampleReportInputs(): Triple<List<ParticipantSummary>, List<Payment>, List<Expense>> {

@@ -396,6 +396,139 @@ class PicnicDomainUnitTest {
         )
         assertEquals("rahul", gatePrompt.suggestedUsername)
     }
+
+    @Test
+    fun `additive governance migration is idempotent and preserves existing access and financial calculations`() {
+        val legacyActiveAdmin = mapOf(
+            "username" to "helper_one",
+            "role" to "ADMIN",
+            "active" to true,
+            "passwordHash" to "legacy_hash_kept_intact"
+        )
+        val backfill1 = com.example.data.remote.AdminGovernanceMigration.computeAdditiveAccountBackfill(
+            legacyActiveAdmin,
+            isMasterSuperAdmin = false
+        )
+        assertEquals("ACTIVE", backfill1["status"])
+        assertEquals(
+            com.example.data.model.AdminPermission.DEFAULT_STANDARD_KEYS,
+            backfill1["permissions"]
+        )
+        assertEquals(false, backfill1["mustChangePassword"])
+        assertFalse(backfill1.containsKey("passwordHash"))
+
+        // Second pass on backfilled document produces an empty patch (strictly idempotent)
+        val alreadyMigrated = legacyActiveAdmin + backfill1
+        val backfill2 = com.example.data.remote.AdminGovernanceMigration.computeAdditiveAccountBackfill(
+            alreadyMigrated,
+            isMasterSuperAdmin = false
+        )
+        assertTrue(backfill2.isEmpty())
+
+        val biswoSessionBackfill = com.example.data.remote.AdminGovernanceMigration.computeAdditiveSessionBackfill(
+            emptyMap(),
+            isMasterSuperAdmin = true
+        )
+        assertEquals(com.example.data.model.AdminPermission.ALL_KEYS, biswoSessionBackfill["permissions"])
+    }
+
+    @Test
+    fun `permission model grants master full access and honors restricted normal admin permissions`() {
+        val biswo = AdminSession(
+            uid = "u_biswo",
+            accountKey = "biswo",
+            username = "biswo.py",
+            email = "biswoprakash337@gmail.com",
+            role = AdminRole.SUPER_ADMIN.name,
+            permissions = emptyList()
+        )
+        assertTrue(biswo.hasPermission(com.example.data.model.AdminPermission.MANAGE_PLANS))
+        assertTrue(biswo.hasPermission(com.example.data.model.AdminPermission.VIEW_ACTIVITY_LOGS))
+
+        // Legacy session with null permission list defaults safely to standard permissions
+        val legacyAdmin = AdminSession(
+            uid = "u_legacy",
+            accountKey = "legacy",
+            username = "legacy",
+            role = AdminRole.ADMIN.name,
+            permissions = null
+        )
+        assertTrue(legacyAdmin.hasPermission(com.example.data.model.AdminPermission.VIEW_PAYMENTS))
+
+        // Explicitly restricted read-only admin cannot access manage_* actions
+        val readOnlyAdmin = AdminSession(
+            uid = "u_ro",
+            accountKey = "readonly",
+            username = "readonly",
+            role = AdminRole.ADMIN.name,
+            permissions = com.example.data.model.AdminPermission.READ_ONLY_KEYS
+        )
+        assertTrue(readOnlyAdmin.hasPermission(com.example.data.model.AdminPermission.VIEW_PLANS))
+        assertFalse(readOnlyAdmin.hasPermission(com.example.data.model.AdminPermission.MANAGE_PLANS))
+        assertFalse(readOnlyAdmin.hasPermission(com.example.data.model.AdminPermission.MANAGE_PAYMENTS))
+    }
+
+    @Test
+    fun `soft deleted or deactivated admins do not distort financial totals or created records`() {
+        val plan = PicnicPlan(id = "p1", name = "Lake", picnicDate = "2026-12-20")
+        val participant = Participant(id = "part1", fullName = "Sam")
+        val reg = PicnicParticipant(
+            id = "reg1",
+            picnicPlanId = "p1",
+            participantId = "part1",
+            amountPayable = 100.0,
+            amountPaid = 60.0,
+            remainingBalance = 40.0,
+            paymentStatus = PaymentStatus.PARTIAL.name,
+            active = true
+        )
+        val payment = Payment(
+            id = "pay1",
+            picnicPlanId = "p1",
+            participantId = "part1",
+            amount = 60.0,
+            recordedByUsername = "deleted_admin",
+            voided = false
+        )
+        val expense = Expense(
+            id = "exp1",
+            picnicPlanId = "p1",
+            category = ExpenseCategory.FOOD_AND_GROCERIES.name,
+            amount = 25.0,
+            addedByUsername = "deleted_admin"
+        )
+        val softDeletedAdmin = AdminAccount(
+            accountKey = "deleted_admin",
+            username = "deleted_admin",
+            active = false,
+            status = com.example.data.model.AdminAccountStatus.INACTIVE.name,
+            deletedAt = com.google.firebase.Timestamp.now()
+        )
+        val activeSuper = AdminAccount(
+            accountKey = "biswo",
+            username = "biswo.py",
+            active = true,
+            status = com.example.data.model.AdminAccountStatus.ACTIVE.name
+        )
+
+        val state = computeWorkspaceState(
+            settings = SharedAuthSettings(workspaceName = "Club", currencySymbol = "$"),
+            plans = listOf(plan),
+            participants = listOf(participant),
+            registrations = listOf(reg),
+            payments = listOf(payment),
+            expenses = listOf(expense),
+            admins = listOf(activeSuper, softDeletedAdmin),
+            logs = emptyList()
+        )
+
+        assertEquals(1, state.dashboard.totalAdmins)
+        assertEquals(100.0, state.dashboard.totalPayable, 0.001)
+        assertEquals(60.0, state.dashboard.totalCollected, 0.001)
+        assertEquals(40.0, state.dashboard.totalPending, 0.001)
+        assertEquals(25.0, state.dashboard.totalExpenses, 0.001)
+        assertEquals(35.0, state.dashboard.remainingBalance, 0.001)
+    }
 }
 
 

@@ -3,6 +3,7 @@ package com.example.data.remote
 import android.content.Context
 import com.example.R
 import com.example.data.model.ActivityLog
+import com.example.data.model.AdminPermission
 import com.example.data.model.AdminSession
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.Expense
@@ -58,6 +59,12 @@ class PicnicRepository(
     private fun requireUserId(): String =
         auth.currentUser?.uid
             ?: throw IllegalStateException("Please sign in with Google before accessing data.")
+
+    private fun requirePermission(admin: AdminSession, permission: AdminPermission) {
+        if (!admin.hasPermission(permission)) {
+            throw SecurityException("403 Forbidden: Missing permission '${permission.label}'.")
+        }
+    }
 
     private fun roundCents(value: Double): Double = PicnicFinancialMath.roundCents(value)
 
@@ -221,6 +228,7 @@ class PicnicRepository(
         val path = "picnic_plans/$planId"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PLANS)
             val cleanName = plan.name.trim()
             val cleanDest = plan.destination.trim()
             require(cleanName.length in 2..100) { "Picnic name must be 2–100 characters." }
@@ -303,6 +311,7 @@ class PicnicRepository(
         val path = "picnic_plans/${plan.id}"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PLANS)
             val batch = db.batch()
             batch.update(
                 db.collection("picnic_plans").document(plan.id),
@@ -335,6 +344,7 @@ class PicnicRepository(
         val path = "picnic_plans/${plan.id}"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PLANS)
             val hasPayments = !db.collection("payments")
                 .whereEqualTo("picnicPlanId", plan.id).limit(1).get().await().isEmpty
             val hasExpenses = !db.collection("expenses")
@@ -408,6 +418,7 @@ class PicnicRepository(
         val path = "participants/$participantId"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PARTICIPANTS)
             val cleanName = fullName.trim()
             val cleanDate = registrationDate.trim().ifBlank { todayString() }
             require(cleanName.length in 2..100) { "Full name must be 2–100 characters." }
@@ -517,6 +528,7 @@ class PicnicRepository(
         val path = "participants"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PARTICIPANTS)
             val validEntries = entries.filter { it.fullName.trim().length >= 2 }
             require(validEntries.isNotEmpty()) { "Enter at least one valid participant name." }
             require(perPersonPayable >= 0.0) { "Amount payable cannot be negative." }
@@ -595,6 +607,7 @@ class PicnicRepository(
         val path = "participants/${participant.id}"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PARTICIPANTS)
             val cleanName = participant.fullName.trim()
             require(cleanName.length in 2..100) { "Full name must be 2–100 characters." }
 
@@ -652,6 +665,7 @@ class PicnicRepository(
         val path = "participants/$participantId"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PARTICIPANTS)
             val regs = db.collection("picnic_participants")
                 .whereEqualTo("participantId", participantId).get().await()
 
@@ -707,6 +721,7 @@ class PicnicRepository(
         val path = "picnic_participants/$regId"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PARTICIPANTS)
             require(amountPayable >= 0.0) { "Amount payable cannot be negative." }
             require(initialPaidAmount >= 0.0) { "Initial paid amount cannot be negative." }
             val existing = db.collection("picnic_participants")
@@ -799,6 +814,7 @@ class PicnicRepository(
         val path = "picnic_participants/$registrationId"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PARTICIPANTS)
             require(newPayable >= 0.0) { "Amount payable cannot be negative." }
             val regRef = db.collection("picnic_participants").document(registrationId)
             val logRef = db.collection("activity_logs").document(UUID.randomUUID().toString())
@@ -845,6 +861,7 @@ class PicnicRepository(
         val path = "participants/${participant.id}"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PARTICIPANTS)
             val hasPayments = !db.collection("payments")
                 .whereEqualTo("participantId", participant.id).limit(1).get().await().isEmpty
             val regs = db.collection("picnic_participants")
@@ -912,6 +929,7 @@ class PicnicRepository(
         val path = "payments/$paymentId"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PAYMENTS)
             val cleanAmount = roundCents(amount)
             require(cleanAmount > 0.0) { "Payment amount must be greater than zero." }
             val cleanDate = paymentDate.trim().ifBlank { todayString() }
@@ -1022,6 +1040,7 @@ class PicnicRepository(
         val path = "payments/${existingPayment.id}"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PAYMENTS)
             val cleanAmount = roundCents(newAmount)
             require(cleanAmount > 0.0) { "Payment amount must be greater than zero." }
             val payRef = db.collection("payments").document(existingPayment.id)
@@ -1094,6 +1113,7 @@ class PicnicRepository(
         val path = "payments/${payment.id}"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_PAYMENTS)
             val payRef = db.collection("payments").document(payment.id)
             val regRef = db.collection("picnic_participants").document(payment.registrationId)
             val logRef = db.collection("activity_logs").document(UUID.randomUUID().toString())
@@ -1154,6 +1174,7 @@ class PicnicRepository(
         val path = "expenses/$expenseId"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_EXPENSES)
             val cleanTitle = expense.title.trim()
             val cleanAmount = roundCents(expense.amount)
             require(cleanTitle.length in 2..120) { "Expense title must be 2–120 characters." }
@@ -1220,6 +1241,7 @@ class PicnicRepository(
         val path = "expenses/${expense.id}"
         return try {
             val uid = requireUserId()
+            requirePermission(admin, AdminPermission.MANAGE_EXPENSES)
             val batch = db.batch()
             batch.delete(db.collection("expenses").document(expense.id))
             addLogToBatch(
@@ -1270,11 +1292,14 @@ class PicnicRepository(
     ): Map<String, Any> = mapOf(
         "adminUid" to adminUid,
         "adminUsername" to adminUsername,
+        "actorUsername" to adminUsername,
         "actionType" to actionType,
         "entityType" to entityType,
         "entityId" to entityId,
         "summary" to summary.take(200),
         "details" to details.take(500),
+        "clientInfo" to AdminAuthRepository.currentClientLabel().take(120),
+        "result" to "SUCCESS",
         "createdAt" to FieldValue.serverTimestamp()
     )
 }

@@ -78,6 +78,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.model.AdminPermission
 import com.example.ui.components.AdminRoleBadge
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.PaymentReceiptDialog
@@ -86,6 +87,8 @@ import com.example.ui.screens.ActivityLogsScreen
 import com.example.ui.screens.AdminManagementScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ExpensesScreen
+import com.example.ui.screens.MigrationReportDialog
+import com.example.ui.screens.OneTimeTempPasswordDialog
 import com.example.ui.screens.ParticipantsScreen
 import com.example.ui.screens.PaymentsScreen
 import com.example.ui.screens.PicnicPlansScreen
@@ -142,6 +145,7 @@ private val BottomBarDestinations = listOf(
 fun PicnicWorkspaceScaffold(
     viewModel: PicnicViewModel,
     onSignOut: () -> Unit,
+    onSessionRevoked: (String) -> Unit = {},
     isDarkTheme: Boolean = true,
     onToggleDarkTheme: (Boolean) -> Unit = {},
     isPetalRainEnabled: Boolean = true,
@@ -152,6 +156,9 @@ fun PicnicWorkspaceScaffold(
     val feedback by viewModel.feedback.collectAsStateWithLifecycle()
     val errorBanner by viewModel.errorBanner.collectAsStateWithLifecycle()
     val latestReceipt by viewModel.latestReceipt.collectAsStateWithLifecycle()
+    val generatedTempPassword by viewModel.generatedTempPassword.collectAsStateWithLifecycle()
+    val migrationReport by viewModel.migrationReport.collectAsStateWithLifecycle()
+    val revokedSessionReason by viewModel.revokedSessionReason.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -161,8 +168,34 @@ fun PicnicWorkspaceScaffold(
     val snackbarHostState = remember { SnackbarHostState() }
     var showLogoutDialog by remember { mutableStateOf(false) }
 
+    val visibleDestinations = remember(viewModel.currentAdmin) {
+        val admin = viewModel.currentAdmin
+        AllDestinations.filter { dest ->
+            when (dest.route) {
+                ROUTE_ADMIN_MANAGEMENT, ROUTE_SETTINGS -> admin.isMainSuperAdmin
+                ROUTE_PICNIC_PLANS -> admin.hasPermission(AdminPermission.VIEW_PLANS) || admin.hasPermission(AdminPermission.MANAGE_PLANS)
+                ROUTE_PARTICIPANTS -> admin.hasPermission(AdminPermission.VIEW_PARTICIPANTS) || admin.hasPermission(AdminPermission.MANAGE_PARTICIPANTS)
+                ROUTE_PAYMENTS -> admin.hasPermission(AdminPermission.VIEW_PAYMENTS) || admin.hasPermission(AdminPermission.MANAGE_PAYMENTS)
+                ROUTE_EXPENSES -> admin.hasPermission(AdminPermission.VIEW_EXPENSES) || admin.hasPermission(AdminPermission.MANAGE_EXPENSES)
+                ROUTE_REPORTS -> admin.hasPermission(AdminPermission.VIEW_REPORTS)
+                ROUTE_ACTIVITY_LOGS -> admin.hasPermission(AdminPermission.VIEW_ACTIVITY_LOGS)
+                else -> true
+            }
+        }
+    }
+    val visibleBottomDestinations = remember(visibleDestinations) {
+        val allowed = visibleDestinations.map { it.route }.toSet()
+        BottomBarDestinations.filter { it.route in allowed }
+    }
+
     BackHandler(enabled = drawerState.isOpen) {
         scope.launch { drawerState.close() }
+    }
+
+    LaunchedEffect(revokedSessionReason) {
+        revokedSessionReason?.let { reason ->
+            onSessionRevoked(reason)
+        }
     }
 
     LaunchedEffect(feedback) {
@@ -239,7 +272,7 @@ fun PicnicWorkspaceScaffold(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                AllDestinations.forEach { dest ->
+                visibleDestinations.forEach { dest ->
                     NavigationDrawerItem(
                         label = { Text(dest.label, fontWeight = if (currentRoute == dest.route) FontWeight.SemiBold else FontWeight.Normal) },
                         selected = currentRoute == dest.route,
@@ -366,7 +399,7 @@ fun PicnicWorkspaceScaffold(
                             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
                             tonalElevation = 3.dp
                         ) {
-                            BottomBarDestinations.forEach { dest ->
+                            visibleBottomDestinations.forEach { dest ->
                                 NavigationBarItem(
                                     selected = currentRoute == dest.route,
                                     onClick = { navigateTo(dest.route) },
@@ -504,11 +537,22 @@ fun PicnicWorkspaceScaffold(
                                             AdminManagementScreen(
                                                 data = data,
                                                 currentAdmin = viewModel.currentAdmin,
-                                                onCreateAdmin = viewModel::createAdminAccount,
-                                                onConfigureAdmin = viewModel::configureAdminAccount,
+                                                onCreateAdmin = { u, d, e, r, p -> viewModel.createAdminAccount(u, d, e, r, p) },
+                                                onConfigureAdmin = { t, d, e, np -> viewModel.configureAdminAccount(t, d, e, np) },
                                                 onToggleActive = viewModel::toggleAdminActive,
                                                 onDeleteAdmin = viewModel::deleteAdminAccount,
-                                                onChangePassword = viewModel::changeOwnPassword
+                                                onChangePassword = viewModel::changeOwnPassword,
+                                                onCreateAdminWithDetails = viewModel::createAdminAccount,
+                                                onConfigureAdminWithPhone = viewModel::configureAdminAccount,
+                                                onSetLifecycleStatus = viewModel::setAdminLifecycleStatus,
+                                                onApprovePending = { viewModel.approvePendingAdmin(it) },
+                                                onRejectPending = { viewModel.rejectPendingAdmin(it) },
+                                                onResetPassword = viewModel::resetAdminPassword,
+                                                onGenerateTempPassword = viewModel::generateTemporaryPassword,
+                                                onUpdatePermissions = viewModel::updateAdminPermissions,
+                                                onUnlockAccount = viewModel::unlockAdminAccount,
+                                                onSoftDeleteAdmin = viewModel::softDeleteAdminAccount,
+                                                onRunMigration = viewModel::runGovernanceMigration
                                             )
                                         }
                                         composable(ROUTE_ACTIVITY_LOGS) {
@@ -579,6 +623,20 @@ fun PicnicWorkspaceScaffold(
             onExportFeedback = { msg ->
                 scope.launch { snackbarHostState.showSnackbar(msg) }
             }
+        )
+    }
+
+    generatedTempPassword?.let { tempResult ->
+        OneTimeTempPasswordDialog(
+            result = tempResult,
+            onDismiss = viewModel::dismissTemporaryPassword
+        )
+    }
+
+    migrationReport?.let { report ->
+        MigrationReportDialog(
+            report = report,
+            onDismiss = viewModel::dismissMigrationReport
         )
     }
 

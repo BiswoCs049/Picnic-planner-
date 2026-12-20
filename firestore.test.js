@@ -774,8 +774,8 @@ test("End-to-end app functions via dummy email IDs: email binding, case-insensit
   );
 });
 
-test("Everyone who downloads the app can self-provision as ADMIN and add people with attendance status and payments", async () => {
-  await seedBootstrapSuperAdmin();
+test("Downloaders on other devices submit PENDING requests, wait for Super Admin approval, then add people and payments", async () => {
+  const aliceDb = await seedBootstrapSuperAdmin();
 
   const DOWNLOADER_UID = "downloader_uid_888";
   const downloaderDb = testEnv
@@ -785,49 +785,102 @@ test("Everyone who downloads the app can self-provision as ADMIN and add people 
     })
     .firestore();
 
-  // Before self-provisioning, downloader cannot read plans
+  // Before approval, downloader cannot read plans or self-activate
+  await assertFails(downloaderDb.collection("picnic_plans").get());
+  const now = pastDate(4000);
+  await assertFails(
+    downloaderDb.collection("admin_accounts").doc("bad_instant_active").set({
+      accountKey: "bad_instant_active",
+      username: "bad_instant_active",
+      displayName: "Bypass Attempt",
+      email: "newuser@example.com",
+      role: "ADMIN",
+      passwordHash: "hash1234567890123456789012345678",
+      passwordSalt: "salt12345678",
+      active: true,
+      status: "ACTIVE",
+      linkedUid: DOWNLOADER_UID,
+      createdByUsername: "newuser",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Downloader submits a PENDING access request (active: false, status: 'PENDING')
+  await assertSucceeds(
+    downloaderDb.collection("admin_accounts").doc("newuser_account").set({
+      accountKey: "newuser_account",
+      username: "newuser",
+      displayName: "New App User",
+      phone: "+15550001111",
+      email: "newuser@example.com",
+      role: "ADMIN",
+      passwordHash: "hash1234567890123456789012345678",
+      passwordSalt: "salt12345678",
+      active: false,
+      status: "PENDING",
+      linkedUid: "",
+      createdByUsername: "newuser",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Still cannot claim admins/{uid} or read workspace until approved
+  await assertFails(
+    downloaderDb.collection("admins").doc(DOWNLOADER_UID).set({
+      uid: DOWNLOADER_UID,
+      accountKey: "newuser_account",
+      username: "newuser",
+      displayName: "New App User",
+      email: "newuser@example.com",
+      role: "ADMIN",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
   await assertFails(downloaderDb.collection("picnic_plans").get());
 
-  // Downloader self-provisions ADMIN role
-  const now = pastDate(4000);
-  const selfBatch = downloaderDb.batch();
-  selfBatch.set(downloaderDb.collection("admin_accounts").doc("newuser_account"), {
-    accountKey: "newuser_account",
-    username: "newuser",
-    displayName: "New App User",
-    email: "newuser@example.com",
-    role: "ADMIN",
-    passwordHash: "hash1234567890123456789012345678",
-    passwordSalt: "salt12345678",
-    active: true,
+  // Super Admin approves the pending request
+  const approveTs = pastDate(3500);
+  await assertSucceeds(
+    aliceDb.collection("admin_accounts").doc("newuser_account").update({
+      active: true,
+      status: "ACTIVE",
+      updatedAt: approveTs,
+    })
+  );
+
+  // Downloader claims their approved account
+  const claimTs = pastDate(3200);
+  const claimBatch = downloaderDb.batch();
+  claimBatch.update(downloaderDb.collection("admin_accounts").doc("newuser_account"), {
     linkedUid: DOWNLOADER_UID,
-    createdByUsername: "newuser",
-    createdAt: now,
-    updatedAt: now,
+    updatedAt: claimTs,
   });
-  selfBatch.set(downloaderDb.collection("admins").doc(DOWNLOADER_UID), {
+  claimBatch.set(downloaderDb.collection("admins").doc(DOWNLOADER_UID), {
     uid: DOWNLOADER_UID,
     accountKey: "newuser_account",
     username: "newuser",
     displayName: "New App User",
     email: "newuser@example.com",
     role: "ADMIN",
-    createdAt: now,
-    updatedAt: now,
+    createdAt: claimTs,
+    updatedAt: claimTs,
   });
-  selfBatch.set(downloaderDb.collection("activity_logs").doc("log_downloader_join"), {
+  claimBatch.set(downloaderDb.collection("activity_logs").doc("log_downloader_join"), {
     adminUid: DOWNLOADER_UID,
     adminUsername: "newuser",
     actionType: "ADMIN_REGISTERED",
     entityType: "ADMIN",
     entityId: DOWNLOADER_UID,
-    summary: "App downloader joined as admin",
-    details: "Self provisioned workspace admin",
-    createdAt: now,
+    summary: "Approved admin unlocked workspace",
+    details: "Claimed approved admin account",
+    createdAt: claimTs,
   });
-  await assertSucceeds(selfBatch.commit());
+  await assertSucceeds(claimBatch.commit());
 
-  // Now the downloader has permission to all app features!
+  // Now the approved downloader can access workspace features
   await assertSucceeds(downloaderDb.collection("picnic_plans").get());
 
   // Downloader adds people with CONFIRMED, DENIED, and MAYBE attendance options
@@ -1575,6 +1628,246 @@ test("New admin added under biswo.py supports scoped sign-in discovery, configur
       updatedAt: pastDate(1000),
     })
   );
+});
+
+test("Server-side governance: normal admin gets 403 on admin_accounts list, permissions enforced, biswo.py protected, soft delete preserves data", async () => {
+  const BISWO_UID = "biswo_gov_uid_001";
+  const STAFF_UID = "staff_gov_uid_002";
+
+  const biswoDb = testEnv
+    .authenticatedContext(BISWO_UID, {
+      email: "biswoprakash337@gmail.com",
+      email_verified: true,
+    })
+    .firestore();
+
+  const staffDb = testEnv
+    .authenticatedContext(STAFF_UID, {
+      email: "staff.gov@example.com",
+      email_verified: true,
+    })
+    .firestore();
+
+  const t0 = pastDate(15000);
+  const initBatch = biswoDb.batch();
+  initBatch.set(biswoDb.collection("settings").doc("shared_auth"), {
+    workspaceName: "Picnic Planner",
+    currencySymbol: "$",
+    sharedKeyHash: "hash1234567890123456789012345678",
+    sharedKeySalt: "salt12345678",
+    superAdminUid: BISWO_UID,
+    updatedByUid: BISWO_UID,
+    createdAt: t0,
+    updatedAt: t0,
+  });
+  initBatch.set(biswoDb.collection("admin_accounts").doc("biswo"), {
+    accountKey: "biswo",
+    username: "biswo.py",
+    displayName: "biswo.py",
+    email: "biswoprakash337@gmail.com",
+    role: "SUPER_ADMIN",
+    passwordHash: "hash1234567890123456789012345678",
+    passwordSalt: "salt12345678",
+    active: true,
+    status: "ACTIVE",
+    permissions: ["view_plans", "manage_plans", "view_participants", "manage_participants", "view_payments", "manage_payments", "view_expenses", "manage_expenses", "view_reports", "view_activity_logs"],
+    sessionVersion: 1,
+    linkedUid: BISWO_UID,
+    createdByUsername: "biswo.py",
+    createdAt: t0,
+    updatedAt: t0,
+  });
+  initBatch.set(biswoDb.collection("admins").doc(BISWO_UID), {
+    uid: BISWO_UID,
+    accountKey: "biswo",
+    username: "biswo.py",
+    displayName: "biswo.py",
+    email: "biswoprakash337@gmail.com",
+    role: "SUPER_ADMIN",
+    permissions: ["view_plans", "manage_plans", "view_participants", "manage_participants", "view_payments", "manage_payments", "view_expenses", "manage_expenses", "view_reports", "view_activity_logs"],
+    sessionVersion: 1,
+    createdAt: t0,
+    updatedAt: t0,
+  });
+  await assertSucceeds(initBatch.commit());
+
+  // biswo.py cannot delete, deactivate, suspend, or demote itself
+  await assertFails(biswoDb.collection("admin_accounts").doc("biswo").delete());
+  await assertFails(biswoDb.collection("admins").doc(BISWO_UID).delete());
+  await assertFails(
+    biswoDb.collection("admin_accounts").doc("biswo").update({
+      active: false,
+      status: "INACTIVE",
+      updatedAt: pastDate(12000),
+    })
+  );
+  await assertFails(
+    biswoDb.collection("admin_accounts").doc("biswo").update({
+      role: "ADMIN",
+      updatedAt: pastDate(12000),
+    })
+  );
+
+  // biswo.py creates read-only normal admin
+  const readOnlyPerms = ["view_plans", "view_participants", "view_payments", "view_expenses", "view_reports", "view_activity_logs"];
+  const t1 = pastDate(10000);
+  await assertSucceeds(
+    biswoDb.collection("admin_accounts").doc("staff_ro").set({
+      accountKey: "staff_ro",
+      username: "staff_ro",
+      displayName: "Read Only Staff",
+      phone: "555-0101",
+      email: "staff.gov@example.com",
+      role: "ADMIN",
+      passwordHash: "staffhash12345678901234567890123",
+      passwordSalt: "ssalt1234567",
+      active: true,
+      status: "ACTIVE",
+      permissions: readOnlyPerms,
+      mustChangePassword: true,
+      sessionVersion: 1,
+      linkedUid: STAFF_UID,
+      createdByUsername: "biswo.py",
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+  await assertSucceeds(
+    biswoDb.collection("admins").doc(STAFF_UID).set({
+      uid: STAFF_UID,
+      accountKey: "staff_ro",
+      username: "staff_ro",
+      displayName: "Read Only Staff",
+      email: "staff.gov@example.com",
+      role: "ADMIN",
+      permissions: readOnlyPerms,
+      sessionVersion: 1,
+      mustChangePassword: true,
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Normal admin gets 403 (PERMISSION_DENIED) trying to list admin_accounts or create another admin
+  await assertFails(staffDb.collection("admin_accounts").get());
+  await assertFails(
+    staffDb.collection("admin_accounts").doc("rogue").set({
+      accountKey: "rogue",
+      username: "rogue",
+      displayName: "Rogue",
+      email: "rogue@example.com",
+      role: "ADMIN",
+      passwordHash: "hash1234567890123456789012345678",
+      passwordSalt: "salt12345678",
+      active: false,
+      status: "PENDING",
+      linkedUid: "",
+      createdByUsername: "staff_ro",
+      createdAt: pastDate(9000),
+      updatedAt: pastDate(9000),
+    })
+  );
+
+  // Read-only admin CAN read picnic_plans, CANNOT create/modify picnic_plans
+  await assertSucceeds(staffDb.collection("picnic_plans").get());
+  await assertFails(
+    staffDb.collection("picnic_plans").doc("blocked_plan").set({
+      name: "Blocked Plan",
+      destination: "Lake",
+      picnicDate: "2026-10-01",
+      startTime: "09:00 AM",
+      returnTime: "05:00 PM",
+      startingLocation: "Gate",
+      transportationDetails: "Bus",
+      estimatedBudget: 100.0,
+      perPersonContribution: 10.0,
+      foodMenu: "Food",
+      activities: "Walk",
+      specialInstructions: "None",
+      description: "Should fail without manage_plans",
+      status: "DRAFT",
+      archived: false,
+      createdByUid: STAFF_UID,
+      createdByUsername: "staff_ro",
+      createdAt: pastDate(8000),
+      updatedAt: pastDate(8000),
+    })
+  );
+
+  // biswo.py grants manage_plans -> plan creation succeeds immediately
+  const t2 = pastDate(7000);
+  const fullPerms = [...readOnlyPerms, "manage_plans"];
+  const permBatch = biswoDb.batch();
+  permBatch.update(biswoDb.collection("admin_accounts").doc("staff_ro"), {
+    permissions: fullPerms,
+    updatedAt: t2,
+  });
+  permBatch.update(biswoDb.collection("admins").doc(STAFF_UID), {
+    permissions: fullPerms,
+    updatedAt: t2,
+  });
+  await assertSucceeds(permBatch.commit());
+
+  await assertSucceeds(
+    staffDb.collection("picnic_plans").doc("allowed_plan").set({
+      name: "Allowed Plan",
+      destination: "Lake",
+      picnicDate: "2026-10-01",
+      startTime: "09:00 AM",
+      returnTime: "05:00 PM",
+      startingLocation: "Gate",
+      transportationDetails: "Bus",
+      estimatedBudget: 100.0,
+      perPersonContribution: 10.0,
+      foodMenu: "Food",
+      activities: "Walk",
+      specialInstructions: "None",
+      description: "Allowed with manage_plans",
+      status: "DRAFT",
+      archived: false,
+      createdByUid: STAFF_UID,
+      createdByUsername: "staff_ro",
+      createdAt: pastDate(6000),
+      updatedAt: pastDate(6000),
+    })
+  );
+
+  // Soft delete revokes admins/{uid} & sets deletedAt while preserving allowed_plan & audit logs
+  const t3 = pastDate(4000);
+  const delBatch = biswoDb.batch();
+  delBatch.update(biswoDb.collection("admin_accounts").doc("staff_ro"), {
+    active: false,
+    status: "INACTIVE",
+    deletedAt: t3,
+    deletedBy: "biswo.py",
+    sessionVersion: 2,
+    updatedAt: t3,
+  });
+  delBatch.delete(biswoDb.collection("admins").doc(STAFF_UID));
+  delBatch.set(biswoDb.collection("activity_logs").doc("log_soft_del"), {
+    adminUid: BISWO_UID,
+    adminUsername: "biswo.py",
+    actorUsername: "biswo.py",
+    targetAccountKey: "staff_ro",
+    actionType: "ADMIN_SOFT_DELETED",
+    entityType: "ADMIN",
+    entityId: "staff_ro",
+    summary: "Soft-deleted admin staff_ro",
+    details: "Audit logs and plan records retained.",
+    oldValues: "status=ACTIVE",
+    newValues: "status=INACTIVE,deletedAt=set",
+    clientInfo: "Test Device",
+    result: "SUCCESS",
+    createdAt: t3,
+  });
+  await assertSucceeds(delBatch.commit());
+
+  // Revoked staff loses all access, yet allowed_plan remains intact for biswo.py
+  await assertFails(staffDb.collection("picnic_plans").get());
+  const preservedSnap = await assertSucceeds(biswoDb.collection("picnic_plans").doc("allowed_plan").get());
+  if (!preservedSnap.exists) {
+    throw new Error("Expected plan created by soft-deleted admin to remain intact.");
+  }
 });
 
 

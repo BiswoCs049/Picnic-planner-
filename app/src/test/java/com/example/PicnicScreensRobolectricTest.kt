@@ -451,7 +451,9 @@ class PicnicScreensRobolectricTest {
             }
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("admin_dashboard_403_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("create_admin_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("run_migration_button").assertDoesNotExist()
         composeRule.onNodeWithTag("change_password_button").assertIsDisplayed()
     }
 
@@ -488,6 +490,111 @@ class PicnicScreensRobolectricTest {
 
         assertEquals("treasurer", createdUsername)
         assertEquals(AdminRole.ADMIN, createdRole)
+    }
+
+    @Test
+    fun `admin dashboard supports search filter pagination pending approval temp password and permissions`() {
+        val now = com.google.firebase.Timestamp.now()
+        val pendingAdmin = AdminAccount(
+            accountKey = "pending_alex",
+            username = "pending_alex",
+            displayName = "Alex Pending",
+            phone = "9876500001",
+            email = "alex@example.com",
+            role = AdminRole.ADMIN.name,
+            active = false,
+            status = com.example.data.model.AdminAccountStatus.PENDING.name,
+            permissions = com.example.data.model.AdminPermission.READ_ONLY_KEYS,
+            createdAt = now
+        )
+        val extraAdmins = (1..7).map { idx ->
+            AdminAccount(
+                accountKey = "helper_$idx",
+                username = "helper_$idx",
+                displayName = "Helper $idx",
+                phone = "980000000$idx",
+                email = "helper$idx@example.com",
+                role = AdminRole.ADMIN.name,
+                active = true,
+                status = com.example.data.model.AdminAccountStatus.ACTIVE.name,
+                permissions = com.example.data.model.AdminPermission.DEFAULT_STANDARD_KEYS,
+                createdAt = now
+            )
+        }
+        val state = sampleWorkspaceState().copy(admins = listOf(pendingAdmin) + extraAdmins)
+        var approvedKey: String? = null
+        var tempPassTargetKey: String? = null
+        var tempPassSuperSecret: String? = null
+        var updatedPermsTargetKey: String? = null
+        var updatedPermsList: List<String> = emptyList()
+
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                AdminManagementScreen(
+                    data = state,
+                    currentAdmin = superAdminSession(),
+                    onCreateAdmin = { _, _, _, _, _ -> },
+                    onToggleActive = { _, _ -> },
+                    onDeleteAdmin = {},
+                    onChangePassword = { _, _ -> },
+                    onApprovePending = { approvedKey = it.accountKey },
+                    onGenerateTempPassword = { acct, superPass ->
+                        tempPassTargetKey = acct.accountKey
+                        tempPassSuperSecret = superPass
+                    },
+                    onUpdatePermissions = { acct, perms, _ ->
+                        updatedPermsTargetKey = acct.accountKey
+                        updatedPermsList = perms
+                    }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Pagination reflects 8 normal admins across 2 pages (6 per page)
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admin_page_indicator"))
+        composeRule.onNodeWithText("Page 1 of 2 (8 accounts)").assertIsDisplayed()
+
+        // Filter to Pending isolates pending_alex & approve button fires callback
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("filter_status_pending"))
+        composeRule.onNodeWithTag("filter_status_pending").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admin_card_pending_alex"))
+        composeRule.onNodeWithText("Password: ${com.example.data.security.PasswordHasher.MASKED_PASSWORD_DISPLAY}").assertIsDisplayed()
+        composeRule.onNodeWithText(com.example.data.security.PasswordHasher.PASSWORD_HASHED_LABEL).assertIsDisplayed()
+
+        composeRule.onNodeWithTag("approve_admin_pending_alex").performClick()
+        composeRule.waitForIdle()
+        assertEquals("pending_alex", approvedKey)
+
+        // Generate temporary password requires biswo.py confirmation password
+        composeRule.onNodeWithTag("temp_password_pending_alex").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("super_admin_confirm_password_input").performTextInput("biswo1234")
+        composeRule.onNodeWithTag("confirm_generate_temp_password_button").assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        assertEquals("pending_alex", tempPassTargetKey)
+        assertEquals("biswo1234", tempPassSuperSecret)
+
+        // Edit permissions dialog updates permission list with biswo.py password confirmation
+        composeRule.onNodeWithTag("edit_permissions_pending_alex").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("perm_checkbox_manage_plans").performClick()
+        composeRule.onNodeWithTag("super_admin_confirm_password_input").performTextInput("biswo1234")
+        composeRule.onNodeWithTag("confirm_save_permissions_button").assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        assertEquals("pending_alex", updatedPermsTargetKey)
+        assertTrue("manage_plans" in updatedPermsList)
+
+        // Search by phone filters list cleanly across all accounts
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("filter_status_all"))
+        composeRule.onNodeWithTag("filter_status_all").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admin_search_input"))
+        composeRule.onNodeWithTag("admin_search_input").performTextInput("9800000007")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admin_card_helper_7"))
+        composeRule.onNodeWithTag("admin_card_helper_7").assertIsDisplayed()
     }
 
     @Test

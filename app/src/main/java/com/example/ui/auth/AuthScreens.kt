@@ -470,13 +470,14 @@ fun AdminAuthGateScreen(
     onAdminUnlocked: (AdminSession) -> Unit,
     onSignOutGoogle: () -> Unit,
     isDarkTheme: Boolean = true,
-    isPetalRainEnabled: Boolean = true
+    isPetalRainEnabled: Boolean = true,
+    initialBannerMessage: String? = null
 ) {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<WorkspaceAuthStatus?>(null) }
     var isLoadingStatus by remember { mutableStateOf(true) }
     var isSubmitting by remember { mutableStateOf(false) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var errorMsg by remember { mutableStateOf<String?>(initialBannerMessage) }
     var infoMsg by remember { mutableStateOf<String?>(null) }
 
     // Shared / Login fields
@@ -486,19 +487,27 @@ fun AdminAuthGateScreen(
     var showPassword by remember { mutableStateOf(false) }
     var showSharedKey by remember { mutableStateOf(false) }
 
-    // First-run Super Admin setup fields
+    // First-run Super Admin setup & Access Request fields
     var workspaceName by remember { mutableStateOf("Meadow Picnic Club") }
     var currencySymbol by remember { mutableStateOf("$") }
     var displayName by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var requestMode by remember { mutableStateOf(false) }
     var currencyExpanded by remember { mutableStateOf(false) }
     val currencies = listOf("$", "₹", "€", "£")
 
+    // Mandatory temporary password change flow
+    var forceChangeSession by remember { mutableStateOf<AdminSession?>(null) }
+    var tempExpiresAtMillis by remember { mutableStateOf<Long?>(null) }
+    var tempCurrentPass by remember { mutableStateOf("") }
+    var tempNewPass by remember { mutableStateOf("") }
+    var tempConfirmPass by remember { mutableStateOf("") }
     var showManualLogin by remember { mutableStateOf(false) }
 
     fun refreshStatus() {
         scope.launch {
             isLoadingStatus = true
-            errorMsg = null
+            errorMsg = initialBannerMessage
             infoMsg = null
             adminAuthRepo.checkGateAccess()
                 .onSuccess { gate ->
@@ -506,6 +515,12 @@ fun AdminAuthGateScreen(
                         is GateAccessResult.Unlocked -> {
                             isLoadingStatus = false
                             onAdminUnlocked(gate.session)
+                        }
+                        is GateAccessResult.MustChangePassword -> {
+                            isLoadingStatus = false
+                            forceChangeSession = gate.session
+                            tempExpiresAtMillis = gate.expiresAtMillis
+                            showManualLogin = true
                         }
                         is GateAccessResult.SignInRequired -> {
                             adminAuthRepo.checkWorkspaceStatus()
@@ -608,6 +623,126 @@ fun AdminAuthGateScreen(
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 Text("Checking workspace configuration...", style = MaterialTheme.typography.bodyMedium)
             }
+        } else if (forceChangeSession != null) {
+            val activeForceSession = forceChangeSession!!
+            Card(
+                modifier = Modifier
+                    .widthIn(max = 480.dp)
+                    .fillMaxWidth()
+                    .testTag("force_password_change_card"),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "Password Change Required",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "@${activeForceSession.effectiveUsername} signed in with a temporary password. Choose a permanent strong password (8+ chars, uppercase, lowercase, digit) before opening Picnic Planner.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (tempExpiresAtMillis != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Temporary password expires at ${java.text.SimpleDateFormat("MMM dd, HH:mm", java.util.Locale.US).format(java.util.Date(tempExpiresAtMillis!!))}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                    if (errorMsg != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = errorMsg ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = tempCurrentPass,
+                        onValueChange = { tempCurrentPass = it },
+                        label = { Text("Temporary Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("force_current_temp_password")
+                    )
+                    OutlinedTextField(
+                        value = tempNewPass,
+                        onValueChange = { tempNewPass = it },
+                        label = { Text("New Strong Password (8+ chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("force_new_password")
+                    )
+                    OutlinedTextField(
+                        value = tempConfirmPass,
+                        onValueChange = { tempConfirmPass = it },
+                        label = { Text("Confirm New Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("force_confirm_password")
+                    )
+                    Button(
+                        onClick = {
+                            errorMsg = null
+                            if (tempNewPass != tempConfirmPass) {
+                                errorMsg = "Passwords do not match."
+                                return@Button
+                            }
+                            isSubmitting = true
+                            scope.launch {
+                                val res = adminAuthRepo.completeForcedPasswordChange(
+                                    currentAdmin = activeForceSession,
+                                    currentTempPassword = tempCurrentPass,
+                                    newPassword = tempNewPass
+                                )
+                                isSubmitting = false
+                                res.onSuccess { updated ->
+                                    forceChangeSession = null
+                                    onAdminUnlocked(updated)
+                                }.onFailure { err ->
+                                    errorMsg = err.localizedMessage ?: "Failed to update password."
+                                }
+                            }
+                        },
+                        enabled = !isSubmitting && tempCurrentPass.isNotBlank() && tempNewPass.isNotBlank() && tempConfirmPass.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("force_password_submit"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ForestPrimary, contentColor = Color.White)
+                    ) {
+                        Text(if (isSubmitting) "Updating..." else "Save Permanent Password & Continue")
+                    }
+                    OutlinedButton(
+                        onClick = onSignOutGoogle,
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Switch Account")
+                    }
+                }
+            }
         } else {
             val wsStatus = status
             val isInitialized = wsStatus?.isWorkspaceInitialized == true
@@ -669,11 +804,44 @@ fun AdminAuthGateScreen(
                         }
                     }
 
+                    if (isInitialized) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (!requestMode) {
+                                Button(
+                                    onClick = { requestMode = false; errorMsg = null },
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("auth_mode_sign_in"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ForestPrimary, contentColor = Color.White)
+                                ) { Text("Sign In") }
+                                OutlinedButton(
+                                    onClick = { requestMode = true; errorMsg = null },
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("auth_mode_request_access"),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Request Access") }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { requestMode = false; errorMsg = null },
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("auth_mode_sign_in"),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Sign In") }
+                                Button(
+                                    onClick = { requestMode = true; errorMsg = null },
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("auth_mode_request_access"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ForestPrimary, contentColor = Color.White)
+                                ) { Text("Request Access") }
+                            }
+                        }
+                    }
+
                     Text(
-                        text = if (isInitialized) {
-                            "Enter your individual admin username, password, and the workspace shared authentication key to unlock management tools."
-                        } else {
-                            "No workspace exists yet. Create the Super Admin account and set the Shared Authentication Key that all admins will use."
+                        text = when {
+                            !isInitialized -> "No workspace exists yet. Create the Super Admin account and set the Shared Authentication Key that all admins will use."
+                            requestMode -> "Submit an access request to Master Super Admin biswo.py. Once approved, sign in with your password and the shared key."
+                            else -> "Enter your individual admin username, password, and the workspace shared authentication key to unlock management tools."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -766,6 +934,27 @@ fun AdminAuthGateScreen(
                                 .fillMaxWidth()
                                 .testTag("setup_display_name")
                         )
+                    } else if (requestMode) {
+                        OutlinedTextField(
+                            value = displayName,
+                            onValueChange = { displayName = it },
+                            label = { Text("Full Name *") },
+                            leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("request_full_name")
+                        )
+                        OutlinedTextField(
+                            value = phone,
+                            onValueChange = { phone = it },
+                            label = { Text("Phone Number (optional)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("request_phone_input")
+                        )
                     }
 
                     OutlinedTextField(
@@ -782,7 +971,15 @@ fun AdminAuthGateScreen(
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text(if (isInitialized) "Admin Password" else "Create Personal Password (6+ chars)") },
+                        label = {
+                            Text(
+                                when {
+                                    !isInitialized -> "Create Personal Password (6+ chars)"
+                                    requestMode -> "Create Strong Password (8+ chars, A-z & 0-9)"
+                                    else -> "Admin Password"
+                                }
+                            )
+                        },
                         leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                         trailingIcon = {
                             IconButton(onClick = { showPassword = !showPassword }) {
@@ -826,25 +1023,50 @@ fun AdminAuthGateScreen(
                     Button(
                         onClick = {
                             errorMsg = null
+                            infoMsg = null
                             isSubmitting = true
                             scope.launch {
-                                val res = if (isInitialized) {
-                                    adminAuthRepo.verifyAndUnlockAdmin(username, password, sharedKey)
-                                } else {
-                                    adminAuthRepo.bootstrapSuperAdmin(
-                                        workspaceName = workspaceName,
-                                        currencySymbol = currencySymbol,
+                                if (isInitialized && requestMode) {
+                                    val reqRes = adminAuthRepo.requestAdminAccess(
                                         username = username,
-                                        displayName = displayName,
+                                        fullName = displayName,
+                                        phone = phone,
                                         password = password,
                                         sharedAuthKey = sharedKey
                                     )
-                                }
-                                isSubmitting = false
-                                res.onSuccess { session ->
-                                    onAdminUnlocked(session)
-                                }.onFailure { err ->
-                                    errorMsg = err.localizedMessage ?: "Verification failed."
+                                    isSubmitting = false
+                                    reqRes.onSuccess { msg ->
+                                        infoMsg = msg
+                                        requestMode = false
+                                        password = ""
+                                    }.onFailure { err ->
+                                        errorMsg = err.localizedMessage ?: "Access request failed."
+                                    }
+                                } else {
+                                    val res = if (isInitialized) {
+                                        adminAuthRepo.verifyAndUnlockAdmin(username, password, sharedKey)
+                                    } else {
+                                        adminAuthRepo.bootstrapSuperAdmin(
+                                            workspaceName = workspaceName,
+                                            currencySymbol = currencySymbol,
+                                            username = username,
+                                            displayName = displayName,
+                                            password = password,
+                                            sharedAuthKey = sharedKey
+                                        )
+                                    }
+                                    isSubmitting = false
+                                    res.onSuccess { session ->
+                                        if (session.mustChangePassword) {
+                                            forceChangeSession = session
+                                            tempCurrentPass = password
+                                            password = ""
+                                        } else {
+                                            onAdminUnlocked(session)
+                                        }
+                                    }.onFailure { err ->
+                                        errorMsg = err.localizedMessage ?: "Verification failed."
+                                    }
                                 }
                             }
                         },
@@ -869,7 +1091,11 @@ fun AdminAuthGateScreen(
                             Text("Verifying...")
                         } else {
                             Text(
-                                text = if (isInitialized) "Unlock Picnic Planner" else "Initialize Workspace & Sign In",
+                                text = when {
+                                    !isInitialized -> "Initialize Workspace & Sign In"
+                                    requestMode -> "Submit Access Request"
+                                    else -> "Unlock Picnic Planner"
+                                },
                                 fontWeight = FontWeight.SemiBold
                             )
                         }

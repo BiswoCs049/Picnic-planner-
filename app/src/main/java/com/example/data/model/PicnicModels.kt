@@ -18,6 +18,67 @@ enum class AdminRole(val label: String) {
     }
 }
 
+enum class AdminAccountStatus(val label: String) {
+    PENDING("Pending"),
+    ACTIVE("Active"),
+    INACTIVE("Inactive"),
+    SUSPENDED("Suspended"),
+    REJECTED("Rejected");
+
+    companion object {
+        fun fromRaw(raw: String?, activeFallback: Boolean = true): AdminAccountStatus =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+                ?: if (activeFallback) ACTIVE else INACTIVE
+    }
+}
+
+enum class AdminPermission(
+    val key: String,
+    val label: String,
+    val description: String
+) {
+    VIEW_PLANS("view_plans", "View Plans", "Browse picnic plans, itineraries, and budgets"),
+    MANAGE_PLANS("manage_plans", "Manage Plans", "Create, edit, complete, or archive picnic plans"),
+    VIEW_PARTICIPANTS("view_participants", "View People", "View participant directory and balances"),
+    MANAGE_PARTICIPANTS("manage_participants", "Manage People", "Add, edit, enroll, or bulk-import participants"),
+    VIEW_PAYMENTS("view_payments", "View Payments", "Inspect payment records and receipts"),
+    MANAGE_PAYMENTS("manage_payments", "Manage Payments", "Record, edit, or delete payments"),
+    VIEW_EXPENSES("view_expenses", "View Expenses", "View categorized picnic expenses"),
+    MANAGE_EXPENSES("manage_expenses", "Manage Expenses", "Add, edit, or delete expense entries"),
+    VIEW_REPORTS("view_reports", "View Reports", "Preview and export CSV, XLSX, and PDF reports"),
+    VIEW_ACTIVITY_LOGS("view_activity_logs", "View Audit Logs", "Inspect workspace activity history");
+
+    companion object {
+        val ALL_KEYS: List<String> = entries.map { it.key }
+        val DEFAULT_STANDARD_KEYS: List<String> = entries.map { it.key }
+        val READ_ONLY_KEYS: List<String> = listOf(
+            VIEW_PLANS.key,
+            VIEW_PARTICIPANTS.key,
+            VIEW_PAYMENTS.key,
+            VIEW_EXPENSES.key,
+            VIEW_REPORTS.key,
+            VIEW_ACTIVITY_LOGS.key
+        )
+
+        fun fromKey(key: String?): AdminPermission? =
+            entries.firstOrNull { it.key == key }
+
+        fun normalizeList(raw: List<String>?, isSuperAdmin: Boolean): List<String> {
+            if (isSuperAdmin) return ALL_KEYS
+            if (raw == null) return DEFAULT_STANDARD_KEYS
+            val validSet = ALL_KEYS.toSet()
+            return raw.filter { it in validSet }.distinct()
+        }
+    }
+}
+
+data class TemporaryPasswordResult(
+    val accountKey: String,
+    val username: String,
+    val temporaryPassword: String,
+    val expiresAtMillis: Long
+)
+
 enum class PicnicStatus(val label: String) {
     DRAFT("Draft"),
     UPCOMING("Upcoming"),
@@ -99,11 +160,23 @@ data class AdminAccount(
     val accountKey: String = "",
     val username: String = "",
     val displayName: String = "",
+    val phone: String = "",
     val email: String = "",
     val role: String = AdminRole.ADMIN.name,
     val passwordHash: String = "",
     val passwordSalt: String = "",
     val active: Boolean = true,
+    val status: String = "",
+    val permissions: List<String>? = null,
+    val mustChangePassword: Boolean = false,
+    val tempPasswordExpiresAt: Timestamp? = null,
+    val failedAttempts: Int = 0,
+    val lockedUntil: Timestamp? = null,
+    val lastLoginAt: Timestamp? = null,
+    val lastLoginClient: String = "",
+    val sessionVersion: Long = 1L,
+    val deletedAt: Timestamp? = null,
+    val deletedBy: String = "",
     val linkedUid: String = "",
     val createdByUsername: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -133,6 +206,23 @@ data class AdminAccount(
             }
             return username
         }
+    val isSoftDeleted: Boolean get() = deletedAt != null
+    val statusEnum: AdminAccountStatus
+        get() {
+            if (PicnicFinancialMath.isMasterSuperAdmin(email, username, accountKey)) {
+                return AdminAccountStatus.ACTIVE
+            }
+            if (isSoftDeleted) return AdminAccountStatus.INACTIVE
+            return AdminAccountStatus.fromRaw(status.ifBlank { null }, active)
+        }
+    val effectivePermissions: List<String>
+        get() = AdminPermission.normalizeList(permissions, roleEnum == AdminRole.SUPER_ADMIN)
+    val isPasswordSet: Boolean get() = passwordHash.isNotBlank() && passwordSalt.isNotBlank()
+    val isLockedNow: Boolean
+        get() = lockedUntil != null && lockedUntil.toDate().time > System.currentTimeMillis()
+    val isTempPasswordExpired: Boolean
+        get() = mustChangePassword && tempPasswordExpiresAt != null &&
+            tempPasswordExpiresAt.toDate().time <= System.currentTimeMillis()
 }
 
 @Keep
@@ -145,6 +235,9 @@ data class AdminSession(
     val displayName: String = "",
     val email: String = "",
     val role: String = AdminRole.ADMIN.name,
+    val permissions: List<String>? = null,
+    val sessionVersion: Long = 1L,
+    val mustChangePassword: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -164,6 +257,13 @@ data class AdminSession(
         } else {
             displayName.ifBlank { username }
         }
+    val effectivePermissions: List<String>
+        get() = AdminPermission.normalizeList(permissions, isSuperAdmin)
+
+    fun hasPermission(permission: AdminPermission): Boolean {
+        if (isMainSuperAdmin || isSuperAdmin) return true
+        return permission.key in effectivePermissions
+    }
 }
 
 @Keep
@@ -287,13 +387,22 @@ data class ActivityLog(
     @DocumentId val id: String = "",
     val adminUid: String = "",
     val adminUsername: String = "",
+    val actorUsername: String = "",
+    val targetAccountKey: String = "",
     val actionType: String = "",
     val entityType: String = "",
     val entityId: String = "",
     val summary: String = "",
     val details: String = "",
+    val oldValues: String = "",
+    val newValues: String = "",
+    val clientInfo: String = "",
+    val result: String = "SUCCESS",
     @ServerTimestamp val createdAt: Timestamp? = null
-)
+) {
+    val effectiveActor: String get() = actorUsername.ifBlank { adminUsername }
+    val effectiveResult: String get() = result.ifBlank { "SUCCESS" }
+}
 
 data class ParticipantSummary(
     val participant: Participant,

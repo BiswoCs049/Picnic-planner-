@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.ActivityLog
 import com.example.data.model.AdminAccount
+import com.example.data.model.AdminAccountStatus
+import com.example.data.model.AdminPermission
 import com.example.data.model.AdminRole
 import com.example.data.model.AdminSession
 import com.example.data.model.DashboardSummary
@@ -20,10 +22,13 @@ import com.example.data.model.PicnicPlan
 import com.example.data.model.PicnicStatus
 import com.example.data.model.PlanFinancialSummary
 import com.example.data.model.SharedAuthSettings
+import com.example.data.model.TemporaryPasswordResult
 import com.example.data.remote.AdminAuthRepository
+import com.example.data.remote.AdminGovernanceMigration
 import com.example.data.remote.BulkParticipantEntry
 import com.example.data.remote.PicnicRepository
 import com.example.data.remote.SampleDataSeeder
+import com.example.data.remote.SessionStatus
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -34,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -78,20 +84,60 @@ class PicnicViewModel(
     private val _latestReceipt = MutableStateFlow<Payment?>(null)
     val latestReceipt: StateFlow<Payment?> = _latestReceipt.asStateFlow()
 
+    private val _generatedTempPassword = MutableStateFlow<TemporaryPasswordResult?>(null)
+    val generatedTempPassword: StateFlow<TemporaryPasswordResult?> = _generatedTempPassword.asStateFlow()
+
+    private val _migrationReport = MutableStateFlow<AdminGovernanceMigration.MigrationReport?>(null)
+    val migrationReport: StateFlow<AdminGovernanceMigration.MigrationReport?> = _migrationReport.asStateFlow()
+
+    private val _revokedSessionReason = MutableStateFlow<String?>(null)
+    val revokedSessionReason: StateFlow<String?> = _revokedSessionReason.asStateFlow()
+
+    init {
+        if (!currentAdmin.isMainSuperAdmin && currentAdmin.uid.isNotBlank()) {
+            viewModelScope.launch {
+                adminAuthRepo.observeSessionStatus(currentAdmin.uid, currentAdmin.sessionVersion)
+                    .collect { sessionStatus ->
+                        if (sessionStatus is SessionStatus.Revoked) {
+                            _revokedSessionReason.value = sessionStatus.reason
+                        }
+                    }
+            }
+        }
+    }
+
     private val coreStreams: Flow<CorePart> = combine(
-        safeFlow(picnicRepo.observePicnicPlans()),
-        safeFlow(picnicRepo.observeParticipants()),
-        safeFlow(picnicRepo.observeRegistrations()),
-        safeFlow(picnicRepo.observePayments()),
-        safeFlow(picnicRepo.observeExpenses())
+        if (currentAdmin.hasPermission(AdminPermission.VIEW_PLANS) || currentAdmin.hasPermission(AdminPermission.MANAGE_PLANS)) {
+            safeFlow(picnicRepo.observePicnicPlans())
+        } else flowOf(emptyList()),
+        if (currentAdmin.hasPermission(AdminPermission.VIEW_PARTICIPANTS) || currentAdmin.hasPermission(AdminPermission.MANAGE_PARTICIPANTS)) {
+            safeFlow(picnicRepo.observeParticipants())
+        } else flowOf(emptyList()),
+        if (currentAdmin.hasPermission(AdminPermission.VIEW_PARTICIPANTS) ||
+            currentAdmin.hasPermission(AdminPermission.MANAGE_PARTICIPANTS) ||
+            currentAdmin.hasPermission(AdminPermission.VIEW_PAYMENTS) ||
+            currentAdmin.hasPermission(AdminPermission.MANAGE_PAYMENTS)
+        ) {
+            safeFlow(picnicRepo.observeRegistrations())
+        } else flowOf(emptyList()),
+        if (currentAdmin.hasPermission(AdminPermission.VIEW_PAYMENTS) || currentAdmin.hasPermission(AdminPermission.MANAGE_PAYMENTS)) {
+            safeFlow(picnicRepo.observePayments())
+        } else flowOf(emptyList()),
+        if (currentAdmin.hasPermission(AdminPermission.VIEW_EXPENSES) || currentAdmin.hasPermission(AdminPermission.MANAGE_EXPENSES)) {
+            safeFlow(picnicRepo.observeExpenses())
+        } else flowOf(emptyList())
     ) { plans, participants, registrations, payments, expenses ->
         CorePart(plans, participants, registrations, payments, expenses)
     }
 
     private val adminStreams: Flow<AdminPart> = combine(
         safeFlow(adminAuthRepo.observeSharedSettings()),
-        safeFlow(adminAuthRepo.observeAdminAccounts()),
-        safeFlow(picnicRepo.observeActivityLogs())
+        if (currentAdmin.isMainSuperAdmin) {
+            safeFlow(adminAuthRepo.observeAdminAccounts())
+        } else flowOf(emptyList()),
+        if (currentAdmin.hasPermission(AdminPermission.VIEW_ACTIVITY_LOGS)) {
+            safeFlow(picnicRepo.observeActivityLogs())
+        } else flowOf(emptyList())
     ) { settings, admins, logs ->
         AdminPart(settings, admins, logs)
     }
@@ -146,6 +192,14 @@ class PicnicViewModel(
 
     fun showReceipt(payment: Payment) {
         _latestReceipt.value = payment
+    }
+
+    fun dismissTemporaryPassword() {
+        _generatedTempPassword.value = null
+    }
+
+    fun dismissMigrationReport() {
+        _migrationReport.value = null
     }
 
     private fun runAction(successMessage: String? = null, block: suspend () -> Result<Any?>) {
@@ -347,10 +401,21 @@ class PicnicViewModel(
         displayName: String,
         email: String,
         role: AdminRole,
-        initialPassword: String
+        initialPassword: String,
+        phone: String = "",
+        permissions: List<String> = AdminPermission.DEFAULT_STANDARD_KEYS
     ) {
         runAction("Admin account '$username' created under biswo.py.") {
-            adminAuthRepo.createAdminAccount(currentAdmin, username, displayName, email, role, initialPassword)
+            adminAuthRepo.createAdminAccount(
+                currentAdmin = currentAdmin,
+                username = username,
+                displayName = displayName,
+                email = email,
+                role = role,
+                initialPassword = initialPassword,
+                phone = phone,
+                permissions = permissions
+            )
         }
     }
 
@@ -358,10 +423,11 @@ class PicnicViewModel(
         target: AdminAccount,
         displayName: String,
         email: String,
-        newPassword: String?
+        newPassword: String?,
+        phone: String = target.phone
     ) {
         runAction("Updated configuration for '${target.username}'.") {
-            adminAuthRepo.updateAdminConfiguration(currentAdmin, target, displayName, email, newPassword)
+            adminAuthRepo.updateAdminConfiguration(currentAdmin, target, displayName, email, newPassword, phone)
         }
     }
 
@@ -371,9 +437,79 @@ class PicnicViewModel(
         }
     }
 
+    fun setAdminLifecycleStatus(target: AdminAccount, status: AdminAccountStatus) {
+        runAction("Admin '${target.username}' status set to ${status.label}.") {
+            adminAuthRepo.setAdminLifecycleStatus(currentAdmin, target, status)
+        }
+    }
+
+    fun approvePendingAdmin(target: AdminAccount, permissions: List<String> = AdminPermission.DEFAULT_STANDARD_KEYS) {
+        runAction("Approved admin request '${target.username}'.") {
+            adminAuthRepo.approvePendingAdmin(currentAdmin, target, permissions)
+        }
+    }
+
+    fun rejectPendingAdmin(target: AdminAccount, reason: String = "") {
+        runAction("Rejected admin request '${target.username}'.") {
+            adminAuthRepo.rejectPendingAdmin(currentAdmin, target, reason)
+        }
+    }
+
+    fun resetAdminPassword(target: AdminAccount, newPassword: String, superAdminPassword: String) {
+        runAction("Password reset for '${target.username}'. Active sessions revoked.") {
+            adminAuthRepo.resetAdminPassword(currentAdmin, target, newPassword, superAdminPassword)
+        }
+    }
+
+    fun generateTemporaryPassword(target: AdminAccount, superAdminPassword: String) {
+        viewModelScope.launch {
+            _busy.value = true
+            _errorBanner.value = null
+            val res = adminAuthRepo.generateTemporaryPassword(currentAdmin, target, superAdminPassword)
+            _busy.value = false
+            res.onSuccess { tempResult ->
+                _generatedTempPassword.value = tempResult
+                _feedback.value = "Generated one-time 24h temporary password for '${target.username}'."
+            }.onFailure { err ->
+                _errorBanner.value = err.localizedMessage ?: "Failed to generate temporary password."
+            }
+        }
+    }
+
+    fun updateAdminPermissions(target: AdminAccount, permissions: List<String>, superAdminPassword: String) {
+        runAction("Updated permissions for '${target.username}'.") {
+            adminAuthRepo.updateAdminPermissions(currentAdmin, target, permissions, superAdminPassword)
+        }
+    }
+
+    fun unlockAdminAccount(target: AdminAccount) {
+        runAction("Unlocked account '${target.username}'.") {
+            adminAuthRepo.unlockAdminAccount(currentAdmin, target)
+        }
+    }
+
+    fun softDeleteAdminAccount(target: AdminAccount, superAdminPassword: String? = null) {
+        runAction("Admin '${target.username}' removed; audit history preserved.") {
+            adminAuthRepo.softDeleteAdminAccount(currentAdmin, target, superAdminPassword)
+        }
+    }
+
     fun deleteAdminAccount(target: AdminAccount) {
-        runAction("Admin '${target.username}' deleted.") {
-            adminAuthRepo.deleteAdminAccount(currentAdmin, target)
+        softDeleteAdminAccount(target, superAdminPassword = null)
+    }
+
+    fun runGovernanceMigration() {
+        viewModelScope.launch {
+            _busy.value = true
+            _errorBanner.value = null
+            val res = AdminGovernanceMigration.runIdempotentAdditiveBackfill(db, currentAdmin)
+            _busy.value = false
+            res.onSuccess { report ->
+                _migrationReport.value = report
+                _feedback.value = "Migration complete: ${report.migratedAccounts} account(s) updated."
+            }.onFailure { err ->
+                _errorBanner.value = err.localizedMessage ?: "Migration failed."
+            }
         }
     }
 

@@ -513,20 +513,52 @@ class DummyEmailVerificationRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        // Sole Super Admin spotlight renders biswo.py
+        // Sole Super Admin spotlight renders biswo.py and masked password notice (never raw hash)
         composeRule.onNodeWithText("Super Admin: biswo.py").assertIsDisplayed()
         composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admin_card_biswo"))
         composeRule.onNodeWithTag("admin_card_biswo").assertIsDisplayed()
+        composeRule.onNodeWithTag("delete_admin_biswo").assertDoesNotExist()
+        composeRule.onNodeWithTag("toggle_active_biswo").assertDoesNotExist()
         // AlokKumar super admin is filtered out and never protected/shown
         composeRule.onNodeWithTag("admin_card_alokkumar").assertDoesNotExist()
-        // Disabled dummy admin is removable cleanly via delete_admin_disabled_dummy
+        // Disabled dummy admin is removable cleanly via delete_admin_disabled_dummy + biswo.py password confirmation
         composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("delete_admin_disabled_dummy"))
         composeRule.onNodeWithTag("delete_admin_disabled_dummy").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("confirm_dialog_button").performClick()
+        composeRule.onNodeWithTag("super_admin_confirm_password_input").performTextInput("biswo1234")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_dialog_button").assertIsEnabled().performClick()
         composeRule.waitForIdle()
 
         assertEquals("disabled_dummy", deletedTarget?.accountKey)
+    }
+
+    @Test
+    fun `one time temporary password dialog shows generated secret once with copy button and warning`() {
+        val result = com.example.data.model.TemporaryPasswordResult(
+            accountKey = "admin_dummy",
+            username = "admin_dummy",
+            temporaryPassword = "T3mp!Secr3t#9876",
+            expiresAtMillis = System.currentTimeMillis() + 86_400_000L
+        )
+        var dismissed = false
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                com.example.ui.screens.OneTimeTempPasswordDialog(
+                    result = result,
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("one_time_temp_password_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("T3mp!Secr3t#9876").assertIsDisplayed()
+        composeRule.onNodeWithTag("copy_temp_password_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Copied to Clipboard").assertIsDisplayed()
+        composeRule.onNodeWithTag("close_temp_password_dialog").performClick()
+        composeRule.waitForIdle()
+        assertTrue(dismissed)
     }
 
     @Test
@@ -588,7 +620,7 @@ class DummyEmailVerificationRobolectricTest {
 
         composeRule.onNodeWithTag("admin_management_list")
             .performScrollToNode(hasTestTag("admin_card_rahul"))
-        composeRule.onNodeWithText("Under Super Admin biswo.py").assertIsDisplayed()
+        composeRule.onNodeWithText("Under Super Admin biswo.py", substring = true).assertIsDisplayed()
 
         composeRule.onNodeWithTag("configure_admin_rahul").performClick()
         composeRule.waitForIdle()

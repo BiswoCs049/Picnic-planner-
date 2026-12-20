@@ -77,12 +77,14 @@ fun AppContent(
 
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var unlockedAdmin by remember(currentUser?.uid) { mutableStateOf<AdminSession?>(null) }
+    var revokedReason by remember(currentUser?.uid) { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
             if (auth.currentUser == null) {
                 unlockedAdmin = null
+                revokedReason = null
             }
         }
         Firebase.auth.addAuthStateListener(listener)
@@ -105,7 +107,10 @@ fun AppContent(
                 AdminAuthGateScreen(
                     adminAuthRepo = adminAuthRepo,
                     userEmail = user.email ?: uid,
-                    onAdminUnlocked = { session -> unlockedAdmin = session },
+                    onAdminUnlocked = { session ->
+                        revokedReason = null
+                        unlockedAdmin = session
+                    },
                     onSignOutGoogle = {
                         signOutFromFirebase(
                             credentialManager = credentialManager,
@@ -113,16 +118,18 @@ fun AppContent(
                             context = context,
                             onSignOutComplete = {
                                 unlockedAdmin = null
+                                revokedReason = null
                                 currentUser = null
                             }
                         )
                     },
                     isDarkTheme = isDarkTheme,
-                    isPetalRainEnabled = isPetalRainEnabled
+                    isPetalRainEnabled = isPetalRainEnabled,
+                    initialBannerMessage = revokedReason
                 )
             } else {
-                key("${uid}_${activeAdmin.uid}") {
-                    val vmKey = "${uid}_${activeAdmin.uid}"
+                key("${uid}_${activeAdmin.uid}_${activeAdmin.sessionVersion}") {
+                    val vmKey = "${uid}_${activeAdmin.uid}_${activeAdmin.sessionVersion}"
                     val picnicViewModel: PicnicViewModel = viewModel(
                         key = vmKey,
                         factory = viewModelFactory {
@@ -133,7 +140,7 @@ fun AppContent(
                                 PicnicViewModel(
                                     db = db,
                                     picnicRepo = PicnicRepository(db),
-                                    adminAuthRepo = AdminAuthRepository(db),
+                                    adminAuthRepo = AdminAuthRepository(context.applicationContext),
                                     currentAdmin = activeAdmin
                                 )
                             }
@@ -149,9 +156,15 @@ fun AppContent(
                                 beforeFirebaseSignOut = { picnicViewModel.logSignOut() },
                                 onSignOutComplete = {
                                     unlockedAdmin = null
+                                    revokedReason = null
                                     currentUser = null
                                 }
                             )
+                        },
+                        onSessionRevoked = { reason ->
+                            AdminAuthRepository.clearLocalDeviceUnlock(context, uid)
+                            revokedReason = reason
+                            unlockedAdmin = null
                         },
                         isDarkTheme = isDarkTheme,
                         onToggleDarkTheme = onToggleDarkTheme,
