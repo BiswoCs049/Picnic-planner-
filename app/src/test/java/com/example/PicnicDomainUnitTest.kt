@@ -529,6 +529,87 @@ class PicnicDomainUnitTest {
         assertEquals(25.0, state.dashboard.totalExpenses, 0.001)
         assertEquals(35.0, state.dashboard.remainingBalance, 0.001)
     }
+
+    @Test
+    fun `invite link helper builds sanitized web, apk, and deep links without secrets`() {
+        val sampleHost = "https://biswo-py.github.io/picnic-planner"
+        val apkUrl = com.example.util.InviteLinkHelper.buildDirectApkUrl(sampleHost)
+        assertEquals(
+            "$sampleHost/PicnicPlanner.apk",
+            apkUrl
+        )
+        val pageUrl = com.example.util.InviteLinkHelper.buildDownloadPageUrl(sampleHost)
+        assertEquals(
+            "$sampleHost/download.html",
+            pageUrl
+        )
+        assertFalse(com.example.util.InviteLinkHelper.isConfiguredHostingUrl(com.example.util.InviteLinkHelper.DEFAULT_GITHUB_PAGES_TEMPLATE))
+
+        val inviteUrl = com.example.util.InviteLinkHelper.buildInviteWebUrl(
+            baseUrl = sampleHost,
+            workspaceName = "Meadow Picnic Club",
+            username = " @rahul_01 ",
+            mode = com.example.util.InviteMode.SIGN_IN
+        )
+        assertTrue(inviteUrl.contains("username=rahul_01"))
+        assertTrue(inviteUrl.contains("workspace=Meadow%20Picnic%20Club"))
+        assertTrue(inviteUrl.contains("mode=signin"))
+
+        val deepLink = com.example.util.InviteLinkHelper.buildDeepLinkUri(
+            workspaceName = "Meadow Picnic Club",
+            username = "rahul_01",
+            mode = com.example.util.InviteMode.SIGN_IN
+        )
+        val parsed = com.example.util.InviteLinkHelper.parseInviteUriString(deepLink)
+        assertEquals("rahul_01", parsed?.username)
+        assertEquals("Meadow Picnic Club", parsed?.workspaceName)
+        assertEquals(com.example.util.InviteMode.SIGN_IN, parsed?.mode)
+
+        // Request-access link parses cleanly and non-matching schemes return null
+        val reqLink = com.example.util.InviteLinkHelper.buildDeepLinkUri(
+            workspaceName = "Meadow Picnic Club",
+            mode = com.example.util.InviteMode.REQUEST_ACCESS
+        )
+        val parsedReq = com.example.util.InviteLinkHelper.parseInviteUriString(reqLink)
+        assertEquals(com.example.util.InviteMode.REQUEST_ACCESS, parsedReq?.mode)
+        assertEquals(null, com.example.util.InviteLinkHelper.parseInviteUriString("https://example.com/invite"))
+
+        val deepOnlyMsg = com.example.util.InviteLinkHelper.buildInviteShareMessage(
+            workspaceName = "Meadow Picnic Club",
+            username = "rahul_01"
+        )
+        assertTrue(deepOnlyMsg.contains("picnicplanner://invite"))
+        assertFalse(deepOnlyMsg.contains("ais-pre-"))
+
+        val hostedMsg = com.example.util.InviteLinkHelper.buildInviteShareMessage(
+            baseUrl = sampleHost,
+            workspaceName = "Meadow Picnic Club",
+            username = "rahul_01"
+        )
+        assertTrue(hostedMsg.contains("PicnicPlanner.apk"))
+        assertTrue(hostedMsg.contains("download.html"))
+        assertTrue(hostedMsg.contains("picnicplanner://invite"))
+        assertFalse(hostedMsg.contains("biswo1234"))
+    }
+
+    @Test
+    fun `pure kotlin QR code generator produces valid finder pattern matrix for invite deep links`() {
+        val matrix = com.example.util.QrCodeGenerator.generate(
+            "picnicplanner://invite?username=rahul_01&workspace=Meadow%20Picnic%20Club&mode=signin"
+        )
+        assertTrue(matrix != null)
+        val qr = matrix!!
+        assertTrue(qr.size >= 21)
+        // Top-left 7x7 finder outer border corners + center must be dark
+        assertTrue(qr.modules[0][0])
+        assertTrue(qr.modules[0][6])
+        assertTrue(qr.modules[6][0])
+        assertTrue(qr.modules[3][3])
+        // Separator ring at (7, 0..7) must be light
+        assertFalse(qr.modules[7][0])
+        assertFalse(qr.modules[0][7])
+    }
 }
+
 
 

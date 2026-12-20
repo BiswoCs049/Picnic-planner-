@@ -3,536 +3,877 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Picnic Planner — Sakura Edition APK</title>
+  <title>Picnic Planner — Download &amp; Invite Portal</title>
   <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
+    :root {
+      --bg: radial-gradient(circle at 75% 24%, #3A1678 0%, #1B0C3A 46%, #0B0714 100%);
+      --card-bg: rgba(22, 16, 40, 0.92);
+      --card-border: rgba(192, 140, 255, 0.30);
+      --panel-bg: rgba(34, 25, 62, 0.85);
+      --panel-border: rgba(139, 61, 255, 0.32);
+      --text: #F7F6FC;
+      --muted: #BEB7D4;
+      --primary: #8B3DFF;
+      --primary-text: #FFFFFF;
+      --accent-bg: rgba(139, 61, 255, 0.22);
+      --accent-fg: #C08CFF;
+      --chip-bg: rgba(34, 25, 62, 0.88);
+      --chip-border: rgba(192, 140, 255, 0.30);
+      --warn-bg: rgba(217, 119, 6, 0.16);
+      --warn-border: rgba(245, 158, 11, 0.45);
+      --warn-fg: #FCD34D;
+      --shadow: 0 22px 52px rgba(11, 7, 20, 0.72);
     }
-    html, body, #root {
+
+    body.lavender {
+      --bg: radial-gradient(circle at 75% 22%, #FFFFFF 0%, #EFE8FF 52%, #DCD0FF 100%);
+      --card-bg: rgba(255, 255, 255, 0.94);
+      --card-border: rgba(124, 58, 237, 0.20);
+      --panel-bg: rgba(244, 238, 255, 0.90);
+      --panel-border: rgba(124, 58, 237, 0.22);
+      --text: #1B1230;
+      --muted: #5C4E7A;
+      --primary: #7C3AED;
+      --primary-text: #FFFFFF;
+      --accent-bg: rgba(124, 58, 237, 0.12);
+      --accent-fg: #6D28D9;
+      --chip-bg: rgba(244, 238, 255, 0.95);
+      --chip-border: rgba(124, 58, 237, 0.24);
+      --warn-bg: rgba(217, 119, 6, 0.10);
+      --warn-border: rgba(217, 119, 6, 0.40);
+      --warn-fg: #92400E;
+      --shadow: 0 22px 52px rgba(91, 43, 184, 0.16);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
       min-height: 100%;
       width: 100%;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
+
     body {
-      background: #0B0714;
-      color: #F7F6FC;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 24px 16px;
+      position: relative;
+      transition: background 0.35s ease, color 0.35s ease;
     }
-    .fallback-wrap {
-      min-height: 100vh;
+
+    #petal-canvas {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    main {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 500px;
+      background: var(--card-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-radius: 28px;
+      border: 1px solid var(--card-border);
+      box-shadow: var(--shadow);
+      padding: 24px 22px;
+    }
+
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .pill-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .pill-btn {
+      border: 1px solid var(--chip-border);
+      background: var(--chip-bg);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .pill-btn.active {
+      border-color: var(--accent-fg);
+      background: var(--accent-bg);
+      color: var(--accent-fg);
+    }
+
+    .brand { text-align: center; }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--accent-bg);
+      color: var(--accent-fg);
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      margin-bottom: 6px;
+    }
+
+    .subtitle {
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.5;
+      margin-bottom: 16px;
+    }
+
+    .notice-box {
+      margin-bottom: 14px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--warn-fg);
+    }
+
+    .invite-box {
+      margin-bottom: 16px;
+      padding: 14px;
+      border-radius: 16px;
+      background: var(--accent-bg);
+      border: 1px solid var(--accent-fg);
+    }
+
+    .invite-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent-fg);
+      margin-bottom: 4px;
+    }
+
+    .invite-desc {
+      font-size: 12.5px;
+      color: var(--text);
+      margin-bottom: 10px;
+      line-height: 1.45;
+    }
+
+    .deep-link-btn {
+      display: block;
+      text-align: center;
+      border: 1px solid var(--accent-fg);
+      color: var(--accent-fg);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 700;
+      padding: 11px 14px;
+      border-radius: 12px;
+      margin-top: 8px;
+    }
+
+    .primary-btn {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 24px;
-    }
-    .fallback-card {
-      background: #161028;
-      border: 1px solid #3E2D6B;
-      border-radius: 24px;
-      padding: 28px 24px;
-      max-width: 440px;
       width: 100%;
-      text-align: center;
-    }
-    .fallback-btn {
-      display: inline-block;
-      margin-top: 16px;
-      padding: 14px 22px;
-      border-radius: 14px;
-      background: #8B3DFF;
-      color: #FFFFFF;
+      background: var(--primary);
+      color: var(--primary-text);
       text-decoration: none;
+      font-size: 15.5px;
       font-weight: 600;
+      padding: 15px 18px;
+      border-radius: 16px;
+      box-shadow: 0 8px 20px rgba(139, 61, 255, 0.28);
     }
+
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 12px 0 16px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .link-btn {
+      background: transparent;
+      border: none;
+      color: var(--accent-fg);
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .panel {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      border-radius: 18px;
+      padding: 14px;
+      margin-top: 14px;
+    }
+
+    .qr-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .qr-frame {
+      background: #FFFFFF;
+      padding: 8px;
+      border-radius: 14px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+    }
+
+    .section-label {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--accent-fg);
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .input-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--chip-border);
+      background: var(--card-bg);
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+    }
+
+    ol {
+      padding-left: 18px;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+
+    li { margin-bottom: 4px; }
+
+    .hidden { display: none !important; }
   </style>
-  <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
-  <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
 </head>
 <body>
-  <div id="root">
-    <div class="fallback-wrap">
-      <div class="fallback-card">
-        <h1>Picnic Planner</h1>
-        <p style="margin-top:8px;color:#5A6B62;">Soft Sakura Eye-Care Android APK</p>
-        <a class="fallback-btn" href="/PicnicPlanner.apk" download="PicnicPlanner.apk">
-          Download PicnicPlanner.apk
-        </a>
+  <canvas id="petal-canvas" aria-hidden="true"></canvas>
+
+  <main>
+    <div class="top-bar">
+      <div class="pill-row">
+        <button type="button" id="theme-night" class="pill-btn active">Obsidian</button>
+        <button type="button" id="theme-day" class="pill-btn">Lavender</button>
+      </div>
+      <div class="pill-row">
+        <button type="button" id="rain-gentle" class="pill-btn active">Gentle</button>
+        <button type="button" id="rain-breeze" class="pill-btn">Breeze</button>
+        <button type="button" id="rain-off" class="pill-btn">Pause</button>
       </div>
     </div>
-  </div>
+
+    <div class="brand">
+      <div class="badge">OBSIDIAN VIOLET • DOWNLOAD &amp; INVITE PORTAL</div>
+      <h1>Picnic Planner</h1>
+      <p class="subtitle">Protected by Master Super Admin biswo.py • Google Sign-In + Admin Key + Real-Time Firestore Ledger</p>
+    </div>
+
+    <div id="local-notice" class="notice-box hidden"></div>
+
+    <div id="invite-banner" class="invite-box hidden">
+      <div id="invite-banner-title" class="invite-title"></div>
+      <div id="invite-banner-desc" class="invite-desc"></div>
+      <a id="open-app-banner-link" class="deep-link-btn" href="picnicplanner://invite">Open Invited Session in App (picnicplanner://)</a>
+    </div>
+
+    <a id="apk-download-btn" class="primary-btn" href="./PicnicPlanner.apk" download="PicnicPlanner.apk">
+      Download PicnicPlanner.apk (Android)
+    </a>
+
+    <div class="meta-row">
+      <span>Android APK • 30.1 MB</span>
+      <div class="pill-row">
+        <button type="button" id="copy-apk-btn" class="link-btn">Copy APK Link</button>
+        <button type="button" id="copy-page-btn" class="link-btn">Copy Page Link</button>
+        <button type="button" id="copy-invite-btn" class="link-btn">Copy Invite Link</button>
+      </div>
+    </div>
+
+    <div class="pill-row" style="justify-content: center; margin-bottom: 10px;">
+      <button type="button" id="qr-mode-deep" class="pill-btn active">QR: Open App</button>
+      <button type="button" id="qr-mode-invite" class="pill-btn">QR: Invite Page</button>
+      <button type="button" id="qr-mode-apk" class="pill-btn">QR: Direct APK</button>
+    </div>
+
+    <div class="panel qr-wrap">
+      <div id="qr-container" class="qr-frame" role="img" aria-label="QR Code for Picnic Planner"></div>
+      <div id="qr-caption" style="font-size: 11.5px; color: var(--muted); text-align: center;">
+        Scan with an Android camera to open or install immediately
+      </div>
+      <a id="open-app-qr-link" class="deep-link-btn" style="width: 100%;" href="picnicplanner://invite">
+        Already Installed? Tap to Open App with Invite
+      </a>
+    </div>
+
+    <div class="panel">
+      <div class="section-label">Create Custom Invite Link (No Passwords in URL)</div>
+      <div class="input-stack">
+        <input id="builder-username" type="text" placeholder="Admin username (optional, e.g. rahul)" />
+        <input id="builder-workspace" type="text" placeholder="Workspace name" value="Meadow Picnic Club" />
+        <input id="builder-apk" type="url" placeholder="Optional external APK URL (e.g. GitHub Release / Google Drive)" />
+        <div class="pill-row" style="margin-top: 2px;">
+          <button type="button" id="mode-signin" class="pill-btn active">Assigned Sign-In</button>
+          <button type="button" id="mode-request" class="pill-btn">Request Access</button>
+          <button type="button" id="copy-custom-btn" class="pill-btn active" style="margin-left: auto;">Copy Invite URL</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="section-label">Quick Install &amp; Admin Sign-In</div>
+      <ol>
+        <li>Tap Download PicnicPlanner.apk and install the APK on the Android device.</li>
+        <li>Open Picnic Planner (or tap Open Invited Session above) and complete Google Sign-In.</li>
+        <li>Sign in with assigned credentials or submit an access request for biswo.py approval.</li>
+      </ol>
+    </div>
+  </main>
 
   <script>
     (function () {
-      if (!window.React || !window.ReactDOM) return;
+      const QRGen = (function () {
+        const EXP = new Array(256);
+        const LOG = new Array(256);
+        for (let i = 0; i < 8; i++) EXP[i] = 1 << i;
+        for (let i = 8; i < 256; i++) EXP[i] = EXP[i - 4] ^ EXP[i - 5] ^ EXP[i - 6] ^ EXP[i - 8];
+        for (let i = 0; i < 255; i++) LOG[EXP[i]] = i;
 
-      const e = React.createElement;
-      const { useState, useEffect, useRef, useMemo } = React;
-
-      const THEMES = {
-        night: {
-          name: "Obsidian Violet",
-          bg: "radial-gradient(circle at 75% 24%, #3A1678 0%, #1B0C3A 46%, #0B0714 100%)",
-          cardBg: "rgba(22, 16, 40, 0.90)",
-          cardBorder: "rgba(192, 140, 255, 0.30)",
-          panelBg: "rgba(34, 25, 62, 0.85)",
-          panelBorder: "rgba(139, 61, 255, 0.32)",
-          text: "#F7F6FC",
-          muted: "#BEB7D4",
-          primary: "#8B3DFF",
-          primaryHover: "#7C3AED",
-          primaryText: "#FFFFFF",
-          sakuraBg: "rgba(139, 61, 255, 0.22)",
-          sakuraFg: "#C08CFF",
-          chipBg: "rgba(34, 25, 62, 0.88)",
-          chipBorder: "rgba(192, 140, 255, 0.30)",
-          petalColors: ["#C8A2FF", "#9F67FF", "#E7DCFF", "#8B3DFF"],
-          shadow: "0 22px 52px rgba(11, 7, 20, 0.72)"
-        },
-        day: {
-          name: "Silver Lavender",
-          bg: "linear-gradient(155deg, #F5F2FC 0%, #EDE7FA 52%, #F9F8FD 100%)",
-          cardBg: "rgba(252, 251, 255, 0.92)",
-          cardBorder: "rgba(139, 61, 255, 0.24)",
-          panelBg: "rgba(237, 228, 255, 0.62)",
-          panelBorder: "rgba(139, 61, 255, 0.22)",
-          text: "#140D26",
-          muted: "#564C75",
-          primary: "#7C3AED",
-          primaryHover: "#6D28D9",
-          primaryText: "#FFFFFF",
-          sakuraBg: "#EDE4FF",
-          sakuraFg: "#6D28D9",
-          chipBg: "rgba(255, 255, 255, 0.85)",
-          chipBorder: "rgba(139, 61, 255, 0.28)",
-          petalColors: ["#C8A2FF", "#B584FF", "#DFCCFF", "#9F67FF"],
-          shadow: "0 18px 42px rgba(40, 17, 84, 0.14)"
+        function gexp(n) { while (n < 0) n += 255; while (n >= 256) n -= 255; return EXP[n]; }
+        function glog(n) { if (n < 1) throw new Error("glog"); return LOG[n]; }
+        function polyMul(a, b) {
+          const out = new Array(a.length + b.length - 1).fill(0);
+          for (let i = 0; i < a.length; i++) {
+            for (let j = 0; j < b.length; j++) out[i + j] ^= gexp(glog(a[i]) + glog(b[j]));
+          }
+          return out;
         }
-      };
+        function polyMod(a, b) {
+          if (a.length < b.length) return a;
+          if (a[0] === 0) return polyMod(a.slice(1), b);
+          const ratio = glog(a[0]) - glog(b[0]);
+          const next = a.slice();
+          for (let i = 0; i < b.length; i++) next[i] ^= gexp(glog(b[i]) + ratio);
+          return polyMod(next.slice(1), b);
+        }
+        function rsPoly(ecCount) {
+          let p = [1];
+          for (let i = 0; i < ecCount; i++) p = polyMul(p, [1, gexp(i)]);
+          return p;
+        }
 
-      function SakuraRainCanvas({ intensity, theme }) {
-        const canvasRef = useRef(null);
+        const RS_BLOCKS_L = {
+          1: [[1, 26, 19]], 2: [[1, 44, 34]], 3: [[1, 70, 55]], 4: [[1, 100, 80]],
+          5: [[1, 134, 108]], 6: [[2, 86, 68]], 7: [[2, 98, 78]], 8: [[2, 121, 97]],
+          9: [[2, 146, 116]], 10: [[2, 86, 68], [2, 87, 69]], 11: [[4, 101, 81]],
+          12: [[2, 116, 92], [2, 117, 93]]
+        };
+        const ALIGN_POS = {
+          1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30], 6: [6, 34],
+          7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50],
+          11: [6, 30, 54], 12: [6, 32, 58]
+        };
 
-        useEffect(() => {
-          const canvas = canvasRef.current;
-          if (!canvas || intensity === "off") return;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) return;
+        function encodeUtf8Bytes(str) {
+          if (typeof TextEncoder !== "undefined") return Array.from(new TextEncoder().encode(str));
+          const bytes = [];
+          for (let i = 0; i < str.length; i++) bytes.push(str.charCodeAt(i) & 0xff);
+          return bytes;
+        }
+        function chooseVersion(byteLen) {
+          for (let v = 1; v <= 12; v++) {
+            let dataCap = 0;
+            for (const [cnt, , dc] of RS_BLOCKS_L[v]) dataCap += cnt * dc;
+            if (byteLen + (v < 10 ? 2 : 3) <= dataCap) return v;
+          }
+          return 12;
+        }
+        function bchDigit(data) { let d = 0; while (data !== 0) { d++; data >>>= 1; } return d; }
+        function getBchTypeInfo(data) {
+          let d = data << 10; const g = 0x537;
+          while (bchDigit(d) - bchDigit(g) >= 0) d ^= g << (bchDigit(d) - bchDigit(g));
+          return ((data << 10) | d) ^ 0x5412;
+        }
+        function getBchVersion(data) {
+          let d = data << 12; const g = 0x1f25;
+          while (bchDigit(d) - bchDigit(g) >= 0) d ^= g << (bchDigit(d) - bchDigit(g));
+          return (data << 12) | d;
+        }
 
-          let rafId = 0;
-          let width = window.innerWidth;
-          let height = window.innerHeight;
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-          function resize() {
-            width = window.innerWidth;
-            height = window.innerHeight;
-            canvas.width = width * dpr;
-            canvas.height = height * dpr;
-            canvas.style.width = width + "px";
-            canvas.style.height = height + "px";
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        function buildMatrix(text) {
+          const rawBytes = encodeUtf8Bytes(text);
+          const version = chooseVersion(rawBytes.length);
+          const blocks = [];
+          let totalDataCap = 0;
+          for (const [cnt, tot, dc] of RS_BLOCKS_L[version]) {
+            for (let k = 0; k < cnt; k++) blocks.push({ tot, dc });
+            totalDataCap += cnt * dc;
           }
 
-          resize();
-          window.addEventListener("resize", resize);
+          const bitBuf = [];
+          function putBits(val, len) { for (let i = len - 1; i >= 0; i--) bitBuf.push((val >>> i) & 1); }
+          putBits(4, 4);
+          const clipped = rawBytes.slice(0, Math.max(1, totalDataCap - 3));
+          putBits(clipped.length, version < 10 ? 8 : 16);
+          for (const b of clipped) putBits(b, 8);
 
-          const count = intensity === "breeze" ? 56 : 30;
-          const colors = theme.petalColors;
+          const totalBitsCap = totalDataCap * 8;
+          for (let i = 0; i < 4 && bitBuf.length < totalBitsCap; i++) bitBuf.push(0);
+          while (bitBuf.length % 8 !== 0) bitBuf.push(0);
+          let padToggle = true;
+          while (bitBuf.length < totalBitsCap) {
+            putBits(padToggle ? 0xec : 0x11, 8);
+            padToggle = !padToggle;
+          }
 
-          const petals = Array.from({ length: count }, (_, i) => ({
-            x: Math.random() * width,
-            y: Math.random() * height,
-            size: 7 + Math.random() * 8,
-            speedY: (intensity === "breeze" ? 0.85 : 0.52) + Math.random() * 0.75,
-            speedX: (intensity === "breeze" ? 0.45 : 0.20) + (Math.random() - 0.35) * 0.5,
-            swayAmp: 0.4 + Math.random() * 0.8,
-            swayFreq: 0.012 + Math.random() * 0.018,
-            phase: Math.random() * Math.PI * 2,
-            rot: Math.random() * Math.PI * 2,
-            rotSpeed: (Math.random() - 0.5) * 0.025,
-            tilt: 0.55 + Math.random() * 0.45,
-            alpha: 0.42 + Math.random() * 0.40,
-            color: colors[i % colors.length],
-            isBlossom: i % 5 === 0
-          }));
+          const dataBytes = [];
+          for (let i = 0; i < bitBuf.length; i += 8) {
+            let v = 0;
+            for (let j = 0; j < 8; j++) v = (v << 1) | bitBuf[i + j];
+            dataBytes.push(v);
+          }
 
-          function drawPetal(p) {
+          let offset = 0, maxDc = 0, maxEc = 0;
+          const dcList = [], ecList = [];
+          for (const b of blocks) {
+            const dc = b.dc, ec = b.tot - dc;
+            maxDc = Math.max(maxDc, dc); maxEc = Math.max(maxEc, ec);
+            const slice = dataBytes.slice(offset, offset + dc);
+            offset += dc;
+            dcList.push(slice);
+            const gen = rsPoly(ec);
+            const mod = polyMod(slice.concat(new Array(ec).fill(0)), gen);
+            const ecArr = new Array(ec).fill(0);
+            for (let i = 0; i < ec; i++) {
+              const idx = i + mod.length - ec;
+              ecArr[i] = idx >= 0 ? mod[idx] : 0;
+            }
+            ecList.push(ecArr);
+          }
+
+          const codewords = [];
+          for (let i = 0; i < maxDc; i++) for (let r = 0; r < blocks.length; r++) if (i < dcList[r].length) codewords.push(dcList[r][i]);
+          for (let i = 0; i < maxEc; i++) for (let r = 0; r < blocks.length; r++) if (i < ecList[r].length) codewords.push(ecList[r][i]);
+
+          const size = version * 4 + 17;
+          const m = Array.from({ length: size }, () => new Array(size).fill(null));
+          function placeProbe(row, col) {
+            for (let r = -1; r <= 7; r++) {
+              if (row + r < 0 || row + r >= size) continue;
+              for (let c = -1; c <= 7; c++) {
+                if (col + c < 0 || col + c >= size) continue;
+                m[row + r][col + c] =
+                  (r >= 0 && r <= 6 && (c === 0 || c === 6)) ||
+                  (c >= 0 && c <= 6 && (r === 0 || r === 6)) ||
+                  (r >= 2 && r <= 4 && c >= 2 && c <= 4);
+              }
+            }
+          }
+          placeProbe(0, 0); placeProbe(size - 7, 0); placeProbe(0, size - 7);
+
+          const pos = ALIGN_POS[version];
+          for (let i = 0; i < pos.length; i++) {
+            for (let j = 0; j < pos.length; j++) {
+              const r = pos[i], c = pos[j];
+              if (m[r][c] !== null) continue;
+              for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+                m[r + dr][c + dc] = Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0);
+              }
+            }
+          }
+          for (let r = 8; r < size - 8; r++) if (m[r][6] === null) m[r][6] = r % 2 === 0;
+          for (let c = 8; c < size - 8; c++) if (m[6][c] === null) m[6][c] = c % 2 === 0;
+          m[size - 8][8] = true;
+
+          for (let i = 0; i < 9; i++) if (i !== 6) { if (m[8][i] === null) m[8][i] = false; if (m[i][8] === null) m[i][8] = false; }
+          for (let i = 0; i < 8; i++) { if (m[8][size - 1 - i] === null) m[8][size - 1 - i] = false; if (m[size - 1 - i][8] === null) m[size - 1 - i][8] = false; }
+          if (version >= 7) {
+            const bits = getBchVersion(version);
+            for (let i = 0; i < 18; i++) {
+              const mod = ((bits >>> i) & 1) === 1;
+              m[Math.floor(i / 3)][(i % 3) + size - 11] = mod;
+              m[(i % 3) + size - 11][Math.floor(i / 3)] = mod;
+            }
+          }
+
+          const template = m.map((row) => row.slice());
+          function makeMasked(maskPat) {
+            const grid = template.map((row) => row.slice());
+            const fmtBits = getBchTypeInfo((1 << 3) | maskPat);
+            for (let i = 0; i < 15; i++) {
+              const mod = ((fmtBits >>> i) & 1) === 1;
+              if (i < 6) grid[i][8] = mod; else if (i < 8) grid[i + 1][8] = mod; else grid[size - 15 + i][8] = mod;
+              if (i < 8) grid[8][size - i - 1] = mod; else if (i < 9) grid[8][15 - i] = mod; else grid[8][15 - i - 1] = mod;
+            }
+            let inc = -1, row = size - 1, bitIdx = 7, byteIdx = 0;
+            for (let col = size - 1; col > 0; col -= 2) {
+              if (col === 6) col--;
+              while (true) {
+                for (let c = 0; c < 2; c++) {
+                  if (template[row][col - c] === null) {
+                    let dark = byteIdx < codewords.length ? (((codewords[byteIdx] >>> bitIdx) & 1) === 1) : false;
+                    const rr = row, cc = col - c;
+                    let maskBit = false;
+                    if (maskPat === 0) maskBit = (rr + cc) % 2 === 0;
+                    else if (maskPat === 1) maskBit = rr % 2 === 0;
+                    else if (maskPat === 2) maskBit = cc % 3 === 0;
+                    else maskBit = (rr + cc) % 3 === 0;
+                    grid[rr][cc] = maskBit ? !dark : dark;
+                    bitIdx--;
+                    if (bitIdx === -1) { byteIdx++; bitIdx = 7; }
+                  }
+                }
+                row += inc;
+                if (row < 0 || size <= row) { row -= inc; inc = -inc; break; }
+              }
+            }
+            return grid;
+          }
+          function score(grid) {
+            let lost = 0;
+            for (let r = 0; r < size; r++) {
+              let same = 1;
+              for (let c = 1; c < size; c++) {
+                if (grid[r][c] === grid[r][c - 1]) same++;
+                else { if (same >= 5) lost += same - 2; same = 1; }
+              }
+              if (same >= 5) lost += same - 2;
+            }
+            for (let c = 0; c < size; c++) {
+              let same = 1;
+              for (let r = 1; r < size; r++) {
+                if (grid[r][c] === grid[r - 1][c]) same++;
+                else { if (same >= 5) lost += same - 2; same = 1; }
+              }
+              if (same >= 5) lost += same - 2;
+            }
+            return lost;
+          }
+          let bestGrid = makeMasked(0), bestScore = score(bestGrid);
+          for (let pat = 1; pat <= 3; pat++) {
+            const g = makeMasked(pat), s = score(g);
+            if (s < bestScore) { bestScore = s; bestGrid = g; }
+          }
+          return bestGrid;
+        }
+        return { buildMatrix };
+      })();
+
+      const sp = new URLSearchParams(window.location.search || "");
+      const initialUser = (sp.get("username") || sp.get("user") || "").trim().replace(/^@/, "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 40);
+      const initialWorkspace = (sp.get("workspace") || sp.get("ws") || "Meadow Picnic Club").trim().slice(0, 60) || "Meadow Picnic Club";
+      const initialMode = (sp.get("mode") || "").toLowerCase() === "request" ? "request" : "signin";
+      const initialApkOverride = (sp.get("apk") || "").trim();
+      const hasExplicitInvite = sp.has("username") || sp.has("user") || sp.has("workspace") || sp.has("mode");
+
+      const isHttp = window.location.protocol === "http:" || window.location.protocol === "https:";
+      const basePageHref = window.location.href.split("?")[0].split("#")[0];
+      const baseDirHref = basePageHref.replace(/\/[^\/]*$/, "");
+
+      const state = {
+        theme: "night",
+        rain: "gentle",
+        qrMode: isHttp ? "invite" : "deep",
+        username: initialUser,
+        workspace: initialWorkspace,
+        mode: initialMode,
+        apkOverride: initialApkOverride
+      };
+
+      const el = {
+        localNotice: document.getElementById("local-notice"),
+        inviteBanner: document.getElementById("invite-banner"),
+        inviteTitle: document.getElementById("invite-banner-title"),
+        inviteDesc: document.getElementById("invite-banner-desc"),
+        openAppBannerLink: document.getElementById("open-app-banner-link"),
+        openAppQrLink: document.getElementById("open-app-qr-link"),
+        apkDownloadBtn: document.getElementById("apk-download-btn"),
+        copyApkBtn: document.getElementById("copy-apk-btn"),
+        copyPageBtn: document.getElementById("copy-page-btn"),
+        copyInviteBtn: document.getElementById("copy-invite-btn"),
+        copyCustomBtn: document.getElementById("copy-custom-btn"),
+        qrContainer: document.getElementById("qr-container"),
+        qrCaption: document.getElementById("qr-caption"),
+        builderUsername: document.getElementById("builder-username"),
+        builderWorkspace: document.getElementById("builder-workspace"),
+        builderApk: document.getElementById("builder-apk"),
+        themeNight: document.getElementById("theme-night"),
+        themeDay: document.getElementById("theme-day"),
+        rainGentle: document.getElementById("rain-gentle"),
+        rainBreeze: document.getElementById("rain-breeze"),
+        rainOff: document.getElementById("rain-off"),
+        qrModeDeep: document.getElementById("qr-mode-deep"),
+        qrModeInvite: document.getElementById("qr-mode-invite"),
+        qrModeApk: document.getElementById("qr-mode-apk"),
+        modeSignin: document.getElementById("mode-signin"),
+        modeRequest: document.getElementById("mode-request")
+      };
+
+      el.builderUsername.value = state.username;
+      el.builderWorkspace.value = state.workspace;
+      el.builderApk.value = state.apkOverride;
+
+      if (!isHttp) {
+        el.localNotice.classList.remove("hidden");
+        el.localNotice.textContent =
+          "Offline / Local File Mode: QR codes and App Deep Links (picnicplanner://invite) work immediately. For remote APK downloads, host the public/ folder on GitHub Pages or a custom web server, or paste a direct APK URL below.";
+      }
+
+      function buildQuery() {
+        const qs = new URLSearchParams();
+        const u = state.username.trim().replace(/^@/, "");
+        if (u) qs.set("username", u);
+        qs.set("workspace", state.workspace.trim() || "Meadow Picnic Club");
+        qs.set("mode", state.mode);
+        if (state.apkOverride.trim()) qs.set("apk", state.apkOverride.trim());
+        return qs.toString();
+      }
+
+      function getDeepLink() {
+        const qs = new URLSearchParams();
+        const u = state.username.trim().replace(/^@/, "");
+        if (u) qs.set("username", u);
+        qs.set("workspace", state.workspace.trim() || "Meadow Picnic Club");
+        qs.set("mode", state.mode);
+        return "picnicplanner://invite?" + qs.toString();
+      }
+
+      function getApkUrl() {
+        if (state.apkOverride.trim()) return state.apkOverride.trim();
+        return isHttp ? (baseDirHref + "/PicnicPlanner.apk") : "./PicnicPlanner.apk";
+      }
+
+      function getPageUrl() {
+        return isHttp ? basePageHref : "./download.html";
+      }
+
+      function getInviteUrl() {
+        return getPageUrl() + "?" + buildQuery();
+      }
+
+      function renderQr(value) {
+        try {
+          const matrix = QRGen.buildMatrix(value);
+          const n = matrix.length;
+          const quiet = 3;
+          const vb = n + quiet * 2;
+          const parts = ['<svg width="176" height="176" viewBox="0 0 ' + vb + ' ' + vb + '" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">'];
+          parts.push('<rect x="0" y="0" width="' + vb + '" height="' + vb + '" fill="#FFFFFF"/>');
+          parts.push('<g fill="#140D26">');
+          for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+              if (matrix[r][c]) {
+                parts.push('<rect x="' + (c + quiet) + '" y="' + (r + quiet) + '" width="1" height="1"/>');
+              }
+            }
+          }
+          parts.push("</g></svg>");
+          el.qrContainer.innerHTML = parts.join("");
+        } catch (_err) {
+          el.qrContainer.textContent = "QR unavailable";
+        }
+      }
+
+      function syncUi() {
+        const deepLink = getDeepLink();
+        const apkUrl = getApkUrl();
+        const inviteUrl = getInviteUrl();
+
+        if (hasExplicitInvite) {
+          el.inviteBanner.classList.remove("hidden");
+          el.inviteTitle.textContent = state.username
+            ? ("INVITED AS @" + state.username + " • " + state.workspace)
+            : ("WORKSPACE INVITE • " + state.workspace);
+          el.inviteDesc.textContent = state.mode === "request"
+            ? "1. Download & install the APK below. 2. Sign in with Google. 3. Tap Open in App to submit an access request to biswo.py."
+            : "1. Download & install the APK below. 2. Sign in with Google. 3. Tap Open in App to pre-fill your admin username.";
+        } else {
+          el.inviteBanner.classList.add("hidden");
+        }
+
+        el.openAppBannerLink.href = deepLink;
+        el.openAppQrLink.href = deepLink;
+        el.apkDownloadBtn.href = apkUrl;
+
+        const qrVal = state.qrMode === "apk" ? apkUrl : (state.qrMode === "invite" ? inviteUrl : deepLink);
+        renderQr(qrVal);
+        el.qrCaption.textContent = state.qrMode === "deep"
+          ? "Scan to launch Picnic Planner directly (" + deepLink + ")"
+          : (state.qrMode === "apk" ? "Scan to download APK (" + apkUrl + ")" : "Scan to open Invite Portal");
+
+        el.qrModeDeep.classList.toggle("active", state.qrMode === "deep");
+        el.qrModeInvite.classList.toggle("active", state.qrMode === "invite");
+        el.qrModeApk.classList.toggle("active", state.qrMode === "apk");
+        el.modeSignin.classList.toggle("active", state.mode === "signin");
+        el.modeRequest.classList.toggle("active", state.mode === "request");
+      }
+
+      function copyWithFeedback(btn, defaultText, value) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(value).then(() => {
+            btn.textContent = "Copied!";
+            setTimeout(() => { btn.textContent = defaultText; }, 1800);
+          }).catch(() => {
+            window.prompt("Copy this link:", value);
+          });
+        } else {
+          window.prompt("Copy this link:", value);
+        }
+      }
+
+      el.builderUsername.addEventListener("input", (e) => { state.username = e.target.value; syncUi(); });
+      el.builderWorkspace.addEventListener("input", (e) => { state.workspace = e.target.value; syncUi(); });
+      el.builderApk.addEventListener("input", (e) => { state.apkOverride = e.target.value; syncUi(); });
+
+      el.modeSignin.addEventListener("click", () => { state.mode = "signin"; syncUi(); });
+      el.modeRequest.addEventListener("click", () => { state.mode = "request"; syncUi(); });
+      el.qrModeDeep.addEventListener("click", () => { state.qrMode = "deep"; syncUi(); });
+      el.qrModeInvite.addEventListener("click", () => { state.qrMode = "invite"; syncUi(); });
+      el.qrModeApk.addEventListener("click", () => { state.qrMode = "apk"; syncUi(); });
+
+      el.copyApkBtn.addEventListener("click", () => copyWithFeedback(el.copyApkBtn, "Copy APK Link", getApkUrl()));
+      el.copyPageBtn.addEventListener("click", () => copyWithFeedback(el.copyPageBtn, "Copy Page Link", getPageUrl()));
+      el.copyInviteBtn.addEventListener("click", () => copyWithFeedback(el.copyInviteBtn, "Copy Invite Link", getInviteUrl()));
+      el.copyCustomBtn.addEventListener("click", () => copyWithFeedback(el.copyCustomBtn, "Copy Invite URL", getInviteUrl()));
+
+      el.themeNight.addEventListener("click", () => {
+        state.theme = "night";
+        document.body.classList.remove("lavender");
+        el.themeNight.classList.add("active");
+        el.themeDay.classList.remove("active");
+      });
+      el.themeDay.addEventListener("click", () => {
+        state.theme = "lavender";
+        document.body.classList.add("lavender");
+        el.themeDay.classList.add("active");
+        el.themeNight.classList.remove("active");
+      });
+
+      const canvas = document.getElementById("petal-canvas");
+      const ctx = canvas.getContext("2d");
+      let petals = [];
+      let rafId = null;
+
+      function setupRain() {
+        if (rafId) { window.cancelAnimationFrame(rafId); rafId = null; }
+        if (!ctx || state.rain === "off") {
+          if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+          return;
+        }
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        canvas.style.width = w + "px";
+        canvas.style.height = h + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const count = state.rain === "breeze" ? 26 : 16;
+        const nightColors = ["#C8A2FF", "#9F67FF", "#E7DCFF", "#8B3DFF"];
+        const dayColors = ["#A78BFA", "#C4B5FD", "#DDD6FE", "#8B5CF6"];
+
+        petals = Array.from({ length: count }, () => ({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          size: 7 + Math.random() * 8,
+          speedY: (state.rain === "breeze" ? 0.65 : 0.35) + Math.random() * 0.65,
+          speedX: (state.rain === "breeze" ? 0.55 : 0.20) + (Math.random() - 0.5) * 0.4,
+          swayAmp: 0.25 + Math.random() * 0.45,
+          swayFreq: 0.008 + Math.random() * 0.012,
+          phase: Math.random() * Math.PI * 2,
+          rot: Math.random() * Math.PI * 2,
+          rotSpeed: (Math.random() - 0.5) * 0.016,
+          alpha: 0.14 + Math.random() * 0.20,
+          idx: Math.floor(Math.random() * 4)
+        }));
+
+        let tick = 0;
+        function render() {
+          const colors = document.body.classList.contains("lavender") ? dayColors : nightColors;
+          ctx.clearRect(0, 0, w, h);
+          tick++;
+          for (const p of petals) {
+            p.y += p.speedY;
+            p.x += p.speedX + Math.sin(tick * p.swayFreq + p.phase) * p.swayAmp;
+            p.rot += p.rotSpeed;
+            if (p.y > h + 24) { p.y = -20; p.x = Math.random() * w; }
+            if (p.x > w + 24) p.x = -20;
+            if (p.x < -24) p.x = w + 20;
             ctx.save();
             ctx.translate(p.x, p.y);
             ctx.rotate(p.rot);
-            ctx.scale(1, p.tilt);
             ctx.globalAlpha = p.alpha;
-            ctx.fillStyle = p.color;
-
-            if (p.isBlossom) {
-              for (let k = 0; k < 5; k++) {
-                ctx.save();
-                ctx.rotate((k * Math.PI * 2) / 5);
-                ctx.beginPath();
-                ctx.moveTo(0, 0);
-                ctx.bezierCurveTo(-p.size * 0.42, -p.size * 0.45, -p.size * 0.35, -p.size, 0, -p.size * 0.82);
-                ctx.bezierCurveTo(p.size * 0.35, -p.size, p.size * 0.42, -p.size * 0.45, 0, 0);
-                ctx.fill();
-                ctx.restore();
-              }
-              ctx.beginPath();
-              ctx.arc(0, 0, p.size * 0.16, 0, Math.PI * 2);
-              ctx.fillStyle = "rgba(235, 195, 130, 0.75)";
-              ctx.fill();
-            } else {
-              ctx.beginPath();
-              ctx.moveTo(0, -p.size * 0.55);
-              ctx.bezierCurveTo(p.size * 0.65, -p.size * 0.35, p.size * 0.55, p.size * 0.45, 0, p.size * 0.62);
-              ctx.bezierCurveTo(-p.size * 0.55, p.size * 0.45, -p.size * 0.65, -p.size * 0.35, 0, -p.size * 0.55);
-              ctx.fill();
-            }
+            ctx.fillStyle = colors[p.idx];
+            ctx.beginPath();
+            ctx.moveTo(0, -p.size * 0.55);
+            ctx.bezierCurveTo(p.size * 0.65, -p.size * 0.35, p.size * 0.55, p.size * 0.45, 0, p.size * 0.62);
+            ctx.bezierCurveTo(-p.size * 0.55, p.size * 0.45, -p.size * 0.65, -p.size * 0.35, 0, -p.size * 0.55);
+            ctx.fill();
             ctx.restore();
           }
-
-          let tick = 0;
-          function render() {
-            ctx.clearRect(0, 0, width, height);
-            tick += 1;
-            for (const p of petals) {
-              p.y += p.speedY;
-              p.x += p.speedX + Math.sin(tick * p.swayFreq + p.phase) * p.swayAmp;
-              p.rot += p.rotSpeed;
-
-              if (p.y > height + 24) {
-                p.y = -20;
-                p.x = Math.random() * width;
-              }
-              if (p.x > width + 24) p.x = -20;
-              if (p.x < -24) p.x = width + 20;
-
-              drawPetal(p);
-            }
-            rafId = window.requestAnimationFrame(render);
-          }
-
           rafId = window.requestAnimationFrame(render);
-          return () => {
-            window.cancelAnimationFrame(rafId);
-            window.removeEventListener("resize", resize);
-          };
-        }, [intensity, theme]);
-
-        if (intensity === "off") return null;
-
-        return e("canvas", {
-          ref: canvasRef,
-          "aria-hidden": "true",
-          style: {
-            position: "fixed",
-            inset: 0,
-            pointerEvents: "none",
-            zIndex: 1
-          }
-        });
-      }
-
-      function App() {
-        const [mode, setMode] = useState("night");
-        const [rainIntensity, setRainIntensity] = useState("gentle");
-        const [copiedLabel, setCopiedLabel] = useState("");
-        const theme = THEMES[mode];
-
-        const apkPath = "/PicnicPlanner.apk";
-        const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
-        const directUrl = useMemo(() => currentOrigin + apkPath, [currentOrigin]);
-
-        function copyLink(url, label) {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(url).then(() => {
-              setCopiedLabel(label);
-              setTimeout(() => setCopiedLabel(""), 2200);
-            });
-          }
         }
-
-        const pillBtnStyle = (active) => ({
-          border: "1px solid " + (active ? theme.sakuraFg : theme.chipBorder),
-          background: active ? theme.sakuraBg : theme.chipBg,
-          color: active ? theme.sakuraFg : theme.text,
-          padding: "7px 12px",
-          borderRadius: "999px",
-          fontSize: "12px",
-          fontWeight: 600,
-          cursor: "pointer",
-          transition: "all 0.2s ease"
-        });
-
-        return e(
-          "div",
-          {
-            style: {
-              minHeight: "100vh",
-              background: theme.bg,
-              color: theme.text,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: "24px 16px",
-              position: "relative",
-              transition: "background 0.35s ease, color 0.35s ease"
-            }
-          },
-          e(SakuraRainCanvas, { intensity: rainIntensity, theme }),
-          e(
-            "main",
-            {
-              style: {
-                position: "relative",
-                zIndex: 2,
-                width: "100%",
-                maxWidth: "468px",
-                background: theme.cardBg,
-                backdropFilter: "blur(14px)",
-                WebkitBackdropFilter: "blur(14px)",
-                borderRadius: "28px",
-                border: "1px solid " + theme.cardBorder,
-                boxShadow: theme.shadow,
-                padding: "26px 24px"
-              }
-            },
-            // Top eye-care & sakura controls
-            e(
-              "div",
-              {
-                style: {
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: "8px",
-                  marginBottom: "20px"
-                }
-              },
-              e(
-                "div",
-                { style: { display: "flex", gap: "6px", alignItems: "center" } },
-                e(
-                  "button",
-                  {
-                    type: "button",
-                    style: pillBtnStyle(mode === "night"),
-                    onClick: () => setMode("night")
-                  },
-                  "🌌 Obsidian"
-                ),
-                e(
-                  "button",
-                  {
-                    type: "button",
-                    style: pillBtnStyle(mode === "day"),
-                    onClick: () => setMode("day")
-                  },
-                  "✨ Lavender"
-                )
-              ),
-              e(
-                "div",
-                { style: { display: "flex", gap: "6px", alignItems: "center" } },
-                e(
-                  "button",
-                  {
-                    type: "button",
-                    style: pillBtnStyle(rainIntensity === "gentle"),
-                    onClick: () => setRainIntensity("gentle")
-                  },
-                  "Gentle"
-                ),
-                e(
-                  "button",
-                  {
-                    type: "button",
-                    style: pillBtnStyle(rainIntensity === "breeze"),
-                    onClick: () => setRainIntensity("breeze")
-                  },
-                  "Breeze"
-                ),
-                e(
-                  "button",
-                  {
-                    type: "button",
-                    style: pillBtnStyle(rainIntensity === "off"),
-                    onClick: () => setRainIntensity("off")
-                  },
-                  "Pause"
-                )
-              )
-            ),
-
-            // Brand header
-            e(
-              "div",
-              { style: { textAlign: "center" } },
-              e(
-                "div",
-                {
-                  style: {
-                    width: "76px",
-                    height: "76px",
-                    borderRadius: "22px",
-                    background: theme.sakuraBg,
-                    border: "1px solid " + theme.cardBorder,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: "34px",
-                    marginBottom: "14px"
-                  }
-                },
-                "🌸"
-              ),
-              e(
-                "div",
-                {
-                  style: {
-                    display: "inline-block",
-                    padding: "4px 12px",
-                    borderRadius: "999px",
-                    background: theme.sakuraBg,
-                    color: theme.sakuraFg,
-                    fontSize: "12px",
-                    fontWeight: 700,
-                    letterSpacing: "0.3px",
-                    marginBottom: "10px"
-                  }
-                },
-                "OBSIDIAN VIOLET EDITION"
-              ),
-              e(
-                "h1",
-                {
-                  style: {
-                    fontSize: "26px",
-                    fontWeight: 700,
-                    letterSpacing: "-0.3px",
-                    marginBottom: "6px"
-                  }
-                },
-                "Picnic Planner"
-              ),
-              e(
-                "p",
-                {
-                  style: {
-                    fontSize: "14px",
-                    color: theme.muted,
-                    lineHeight: 1.5,
-                    marginBottom: "22px"
-                  }
-                },
-                "Low-glare warm blossom interface with sole Super Admin (biswo.py) & real-time picnic ledger."
-              )
-            ),
-
-            // Primary APK Download button
-            e(
-              "a",
-              {
-                href: apkPath,
-                download: "PicnicPlanner.apk",
-                style: {
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "10px",
-                  width: "100%",
-                  background: theme.primary,
-                  color: theme.primaryText,
-                  textDecoration: "none",
-                  fontSize: "16px",
-                  fontWeight: 600,
-                  padding: "16px 20px",
-                  borderRadius: "16px",
-                  boxShadow: "0 8px 20px rgba(47, 102, 80, 0.25)",
-                  transition: "transform 0.15s ease"
-                }
-              },
-              "⬇ Download PicnicPlanner.apk"
-            ),
-
-            e(
-              "div",
-              {
-                style: {
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginTop: "12px",
-                  fontSize: "12px",
-                  color: theme.muted
-                }
-              },
-              e("span", null, "Android APK • 29.6 MB"),
-              e(
-                "button",
-                {
-                  type: "button",
-                  onClick: () => copyLink(directUrl, "Copied APK link!"),
-                  style: {
-                    background: "transparent",
-                    border: "none",
-                    color: theme.sakuraFg,
-                    fontWeight: 600,
-                    fontSize: "12px",
-                    cursor: "pointer"
-                  }
-                },
-                copiedLabel || "Copy Direct URL"
-              )
-            ),
-
-            // Highlights & Install Guide
-            e(
-              "div",
-              {
-                style: {
-                  marginTop: "22px",
-                  background: theme.panelBg,
-                  border: "1px solid " + theme.panelBorder,
-                  borderRadius: "18px",
-                  padding: "16px"
-                }
-              },
-              e(
-                "h2",
-                {
-                  style: {
-                    fontSize: "12px",
-                    textTransform: "uppercase",
-                    letterSpacing: "0.7px",
-                    color: theme.sakuraFg,
-                    marginBottom: "10px"
-                  }
-                },
-                "Quick Install on Vivo / Android"
-              ),
-              e(
-                "ol",
-                {
-                  style: {
-                    paddingLeft: "18px",
-                    fontSize: "13.5px",
-                    color: theme.muted,
-                    lineHeight: 1.6
-                  }
-                },
-                e("li", { style: { marginBottom: "6px" } }, "Tap Download PicnicPlanner.apk above."),
-                e("li", { style: { marginBottom: "6px" } }, "Open the downloaded file from your notification bar or Files / Downloads."),
-                e("li", null, "Tap Install and allow \"Install unknown apps\" if prompted.")
-              )
-            )
-          )
-        );
+        rafId = window.requestAnimationFrame(render);
       }
 
-      ReactDOM.createRoot(document.getElementById("root")).render(e(App));
+      function setRain(next) {
+        state.rain = next;
+        el.rainGentle.classList.toggle("active", next === "gentle");
+        el.rainBreeze.classList.toggle("active", next === "breeze");
+        el.rainOff.classList.toggle("active", next === "off");
+        setupRain();
+      }
+
+      el.rainGentle.addEventListener("click", () => setRain("gentle"));
+      el.rainBreeze.addEventListener("click", () => setRain("breeze"));
+      el.rainOff.addEventListener("click", () => setRain("off"));
+      window.addEventListener("resize", setupRain);
+
+      syncUi();
+      setupRain();
     })();
   </script>
 </body>

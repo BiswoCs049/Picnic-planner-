@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -28,6 +29,8 @@ import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutFromFirebase
 import com.example.ui.theme.PicnicPlannerTheme
 import com.example.ui.viewmodel.PicnicViewModel
+import com.example.util.InviteLinkHelper
+import com.example.util.PendingInvitePayload
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -38,13 +41,17 @@ private const val KEY_DARK_THEME = "dark_theme_enabled"
 private const val KEY_PETAL_RAIN = "petal_rain_enabled"
 
 class MainActivity : ComponentActivity() {
+    private val pendingInviteState = mutableStateOf<PendingInvitePayload?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        pendingInviteState.value = InviteLinkHelper.parseDeepLinkIntent(intent)
         val prefs = getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
         setContent {
             var isDarkTheme by remember { mutableStateOf(prefs.getBoolean(KEY_DARK_THEME, true)) }
             var isPetalRainEnabled by remember { mutableStateOf(prefs.getBoolean(KEY_PETAL_RAIN, true)) }
+            val pendingInvite by pendingInviteState
 
             PicnicPlannerTheme(darkTheme = isDarkTheme) {
                 AppContent(
@@ -57,9 +64,19 @@ class MainActivity : ComponentActivity() {
                     onTogglePetalRain = { enabled ->
                         isPetalRainEnabled = enabled
                         prefs.edit().putBoolean(KEY_PETAL_RAIN, enabled).apply()
-                    }
+                    },
+                    pendingInvite = pendingInvite,
+                    onConsumeInvite = { pendingInviteState.value = null }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        InviteLinkHelper.parseDeepLinkIntent(intent)?.let { parsed ->
+            pendingInviteState.value = parsed
         }
     }
 }
@@ -69,7 +86,9 @@ fun AppContent(
     isDarkTheme: Boolean = true,
     onToggleDarkTheme: (Boolean) -> Unit = {},
     isPetalRainEnabled: Boolean = true,
-    onTogglePetalRain: (Boolean) -> Unit = {}
+    onTogglePetalRain: (Boolean) -> Unit = {},
+    pendingInvite: PendingInvitePayload? = null,
+    onConsumeInvite: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -96,7 +115,8 @@ fun AppContent(
         AuthScreen(
             onAuthSuccess = { currentUser = Firebase.auth.currentUser },
             isDarkTheme = isDarkTheme,
-            isPetalRainEnabled = isPetalRainEnabled
+            isPetalRainEnabled = isPetalRainEnabled,
+            pendingInvite = pendingInvite
         )
     } else {
         val uid = user.uid
@@ -125,7 +145,9 @@ fun AppContent(
                     },
                     isDarkTheme = isDarkTheme,
                     isPetalRainEnabled = isPetalRainEnabled,
-                    initialBannerMessage = revokedReason
+                    initialBannerMessage = revokedReason,
+                    pendingInvite = pendingInvite,
+                    onConsumeInvite = onConsumeInvite
                 )
             } else {
                 key("${uid}_${activeAdmin.uid}_${activeAdmin.sessionVersion}") {

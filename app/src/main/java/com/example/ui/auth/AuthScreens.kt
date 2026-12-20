@@ -88,6 +88,8 @@ import com.example.data.model.AdminSession
 import com.example.data.model.WorkspaceAuthStatus
 import com.example.data.remote.AdminAuthRepository
 import com.example.data.remote.GateAccessResult
+import com.example.util.InviteMode
+import com.example.util.PendingInvitePayload
 import com.example.ui.components.SakuraRainOverlay
 import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.ForestPrimary
@@ -245,7 +247,8 @@ fun signOutFromFirebase(
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
     isDarkTheme: Boolean = true,
-    isPetalRainEnabled: Boolean = true
+    isPetalRainEnabled: Boolean = true,
+    pendingInvite: PendingInvitePayload? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -384,6 +387,30 @@ fun AuthScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
 
+                        if (pendingInvite != null) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth().testTag("auth_invite_banner")
+                            ) {
+                                Text(
+                                    text = buildString {
+                                        append("Invited to ")
+                                        append(pendingInvite.workspaceName.ifBlank { "Picnic Planner" })
+                                        if (pendingInvite.username.isNotBlank()) {
+                                            append(" as @${pendingInvite.username}")
+                                        }
+                                        append(" • Sign in with Google to continue.")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
+
                         if (errorMessage != null) {
                             Surface(
                                 color = MaterialTheme.colorScheme.errorContainer,
@@ -471,7 +498,9 @@ fun AdminAuthGateScreen(
     onSignOutGoogle: () -> Unit,
     isDarkTheme: Boolean = true,
     isPetalRainEnabled: Boolean = true,
-    initialBannerMessage: String? = null
+    initialBannerMessage: String? = null,
+    pendingInvite: PendingInvitePayload? = null,
+    onConsumeInvite: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<WorkspaceAuthStatus?>(null) }
@@ -481,7 +510,7 @@ fun AdminAuthGateScreen(
     var infoMsg by remember { mutableStateOf<String?>(null) }
 
     // Shared / Login fields
-    var username by remember { mutableStateOf("") }
+    var username by remember(pendingInvite) { mutableStateOf(pendingInvite?.username.orEmpty()) }
     var password by remember { mutableStateOf("") }
     var sharedKey by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
@@ -492,7 +521,9 @@ fun AdminAuthGateScreen(
     var currencySymbol by remember { mutableStateOf("$") }
     var displayName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    var requestMode by remember { mutableStateOf(false) }
+    var requestMode by remember(pendingInvite) {
+        mutableStateOf(pendingInvite?.mode == InviteMode.REQUEST_ACCESS)
+    }
     var currencyExpanded by remember { mutableStateOf(false) }
     val currencies = listOf("$", "₹", "€", "£")
 
@@ -514,6 +545,7 @@ fun AdminAuthGateScreen(
                     when (gate) {
                         is GateAccessResult.Unlocked -> {
                             isLoadingStatus = false
+                            onConsumeInvite()
                             onAdminUnlocked(gate.session)
                         }
                         is GateAccessResult.MustChangePassword -> {
@@ -720,6 +752,7 @@ fun AdminAuthGateScreen(
                                 isSubmitting = false
                                 res.onSuccess { updated ->
                                     forceChangeSession = null
+                                    onConsumeInvite()
                                     onAdminUnlocked(updated)
                                 }.onFailure { err ->
                                     errorMsg = err.localizedMessage ?: "Failed to update password."
@@ -846,6 +879,31 @@ fun AdminAuthGateScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    if (pendingInvite != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth().testTag("gate_invite_banner")
+                        ) {
+                            Text(
+                                text = buildString {
+                                    append("Invite link loaded")
+                                    if (pendingInvite.workspaceName.isNotBlank()) {
+                                        append(" for ${pendingInvite.workspaceName}")
+                                    }
+                                    if (pendingInvite.username.isNotBlank()) {
+                                        append(" (@${pendingInvite.username})")
+                                    }
+                                    append(". Enter your password and Shared Key to unlock.")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
 
                     if (infoMsg != null && errorMsg == null) {
                         Surface(
@@ -1062,6 +1120,7 @@ fun AdminAuthGateScreen(
                                             tempCurrentPass = password
                                             password = ""
                                         } else {
+                                            onConsumeInvite()
                                             onAdminUnlocked(session)
                                         }
                                     }.onFailure { err ->

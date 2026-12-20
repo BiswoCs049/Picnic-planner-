@@ -20,7 +20,9 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,14 +47,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AdminSession
 import com.example.data.model.PicnicFinancialMath
 import com.example.ui.viewmodel.WorkspaceDataState
+import com.example.util.InviteLinkHelper
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -71,6 +76,8 @@ fun SettingsScreen(
     onTogglePetalRain: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var showInviteDialog by remember { mutableStateOf(false) }
     var workspaceName by remember(data.settings?.workspaceName) {
         mutableStateOf(data.settings?.workspaceName ?: "Meadow Picnic Club")
     }
@@ -290,6 +297,52 @@ fun SettingsScreen(
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("App Download & Invite Links", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Share an instant app deep link (picnicplanner://invite) and QR code, or configure your GitHub Pages / custom URL for download.html.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            clipboard.setText(
+                                AnnotatedString(
+                                    InviteLinkHelper.buildDeepLinkUri(
+                                        workspaceName = workspaceName,
+                                        mode = com.example.util.InviteMode.REQUEST_ACCESS
+                                    )
+                                )
+                            )
+                            onFeedback("App deep link copied!")
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_copy_download_page_button")
+                    ) {
+                        Icon(Icons.Rounded.Link, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Copy App Invite Deep Link")
+                    }
+                    Button(
+                        onClick = { showInviteDialog = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_open_invite_dialog")
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Open Invite QR & Link Generator")
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Data Backup & Development Tools", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     OutlinedButton(
                         onClick = { backupLauncher.launch("picnic_planner_backup.json") },
@@ -336,5 +389,14 @@ fun SettingsScreen(
         }
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+
+    if (showInviteDialog) {
+        ShareInviteDialog(
+            workspaceName = workspaceName,
+            targetAdmin = null,
+            onDismiss = { showInviteDialog = false },
+            onFeedback = onFeedback
+        )
     }
 }

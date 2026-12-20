@@ -794,4 +794,83 @@ class DummyEmailVerificationRobolectricTest {
         assertEquals(com.example.ui.theme.DarkForestPrimary, resolvedPrimary)
         assertEquals(com.example.ui.theme.DarkForestText, resolvedOnSurface)
     }
+
+    @Test
+    fun `deep link intent and auth screen display personalized workspace invite banner`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(context)
+        }
+        val uri = android.net.Uri.parse(
+            "picnicplanner://invite?username=admin.dummy&workspace=Meadow%20Picnic%20Club&mode=signin"
+        )
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+        val payload = com.example.util.InviteLinkHelper.parseDeepLinkIntent(intent)
+        assertEquals("admin.dummy", payload?.username)
+        assertEquals("Meadow Picnic Club", payload?.workspaceName)
+
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                AuthScreen(
+                    onAuthSuccess = {},
+                    pendingInvite = payload
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("auth_invite_banner").assertIsDisplayed()
+        composeRule.onNodeWithText("Meadow Picnic Club", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("@admin.dummy", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `admin management dashboard opens ShareInviteDialog with copyable invite apk and deep links`() {
+        val biswoSession = AdminSession(
+            id = "uid_biswo",
+            uid = "uid_biswo",
+            accountKey = PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY,
+            username = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
+            displayName = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
+            email = PicnicFinancialMath.MASTER_SUPER_ADMIN_EMAIL,
+            role = AdminRole.SUPER_ADMIN.name
+        )
+        val rahul = AdminAccount(
+            accountKey = "rahul",
+            username = "rahul",
+            displayName = "Rahul Verma",
+            email = adminDummyEmail,
+            role = AdminRole.ADMIN.name,
+            active = true
+        )
+        val state = buildDummyWorkspaceState().copy(admins = listOf(rahul))
+
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                AdminManagementScreen(
+                    data = state,
+                    currentAdmin = biswoSession,
+                    onCreateAdmin = { _, _, _, _, _ -> },
+                    onToggleActive = { _, _ -> },
+                    onDeleteAdmin = {},
+                    onChangePassword = { _, _ -> }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("invite_admin_rahul"))
+        composeRule.onNodeWithTag("invite_admin_rahul").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("share_invite_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("invite_qr_code").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("copy_deep_link_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("invite_base_url_input").performScrollTo().performTextInput("https://biswo-py.github.io/picnic-planner")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("copy_invite_link_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Copied Invite Link").assertIsDisplayed()
+        composeRule.onNodeWithTag("copy_apk_link_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("share_invite_sheet_button").assertIsDisplayed()
+    }
 }
+

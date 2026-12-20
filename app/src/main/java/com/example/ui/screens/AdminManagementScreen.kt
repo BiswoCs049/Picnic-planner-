@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -143,6 +144,8 @@ fun AdminManagementScreen(
     var tempPassAdmin by remember { mutableStateOf<AdminAccount?>(null) }
     var permissionsAdmin by remember { mutableStateOf<AdminAccount?>(null) }
     var logsAdmin by remember { mutableStateOf<AdminAccount?>(null) }
+    var sharingInviteTarget by remember { mutableStateOf<AdminAccount?>(null) }
+    var showWorkspaceInviteDialog by remember { mutableStateOf(false) }
 
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf<AdminAccountStatus?>(null) }
@@ -338,6 +341,15 @@ fun AdminManagementScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Run Idempotent Additive Schema Migration & Backup")
                     }
+                    OutlinedButton(
+                        onClick = { showWorkspaceInviteDialog = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("share_workspace_invite_button")
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Share Download Page & Invite Link")
+                    }
                 }
             }
 
@@ -364,7 +376,8 @@ fun AdminManagementScreen(
                         onRequestEditPermissions = {},
                         onRequestConfigure = {},
                         onRequestDelete = {},
-                        onViewLogs = { logsAdmin = account }
+                        onViewLogs = { logsAdmin = account },
+                        onRequestShareInvite = {}
                     )
                 }
             }
@@ -503,7 +516,8 @@ fun AdminManagementScreen(
                         onRequestEditPermissions = { permissionsAdmin = account },
                         onRequestConfigure = { configuringAdmin = account },
                         onRequestDelete = { deletingAdmin = account },
-                        onViewLogs = { logsAdmin = account }
+                        onViewLogs = { logsAdmin = account },
+                        onRequestShareInvite = { sharingInviteTarget = account }
                     )
                 }
             }
@@ -623,6 +637,17 @@ fun AdminManagementScreen(
             }
         )
     }
+
+    if (showWorkspaceInviteDialog || sharingInviteTarget != null) {
+        ShareInviteDialog(
+            workspaceName = data.settings?.workspaceName ?: "Picnic Planner",
+            targetAdmin = sharingInviteTarget,
+            onDismiss = {
+                showWorkspaceInviteDialog = false
+                sharingInviteTarget = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -656,7 +681,8 @@ private fun AdminAccountCard(
     onRequestEditPermissions: () -> Unit,
     onRequestConfigure: () -> Unit,
     onRequestDelete: () -> Unit,
-    onViewLogs: () -> Unit
+    onViewLogs: () -> Unit,
+    onRequestShareInvite: () -> Unit = {}
 ) {
     val key = account.accountKey.ifBlank { account.id }
     val isMasterTarget = PicnicFinancialMath.isMasterSuperAdmin(account.email, account.username, key)
@@ -800,6 +826,9 @@ private fun AdminAccountCard(
                     }
                     IconButton(onClick = onRequestConfigure, modifier = Modifier.testTag("configure_admin_$key")) {
                         Icon(Icons.Rounded.Edit, contentDescription = "Configure admin", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(onClick = onRequestShareInvite, modifier = Modifier.testTag("invite_admin_$key")) {
+                        Icon(Icons.Rounded.Share, contentDescription = "Share invite link", tint = ForestPrimary)
                     }
                     IconButton(onClick = onRequestDelete, modifier = Modifier.testTag("delete_admin_$key")) {
                         Icon(Icons.Rounded.Delete, contentDescription = "Delete admin", tint = adaptiveCrimsonColor())

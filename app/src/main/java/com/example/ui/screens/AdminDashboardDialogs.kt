@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,11 +22,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,8 +50,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -62,6 +71,9 @@ import com.example.data.remote.AdminGovernanceMigration
 import com.example.data.security.PasswordHasher
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.ForestPrimary
+import com.example.util.InviteLinkHelper
+import com.example.util.InviteMode
+import com.example.util.QrCodeGenerator
 import com.example.ui.theme.HarvestAmber
 import com.example.ui.theme.HarvestAmberContainer
 import com.example.ui.theme.MeadowEmerald
@@ -781,6 +793,299 @@ fun MigrationReportDialog(
         },
         confirmButton = {
             Button(onClick = onDismiss) { Text("OK") }
+        }
+    )
+}
+
+@Composable
+fun ShareInviteDialog(
+    workspaceName: String,
+    targetAdmin: AdminAccount? = null,
+    onDismiss: () -> Unit,
+    onFeedback: (String) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val initialUsername = targetAdmin?.username.orEmpty()
+    val initialMode = if (initialUsername.isNotBlank()) InviteMode.SIGN_IN else InviteMode.REQUEST_ACCESS
+
+    var baseUrl by remember { mutableStateOf("") }
+    var inviteUsername by remember(targetAdmin?.accountKey) { mutableStateOf(initialUsername) }
+    var inviteMode by remember(targetAdmin?.accountKey) { mutableStateOf(initialMode) }
+    var qrShowsDeepLink by remember { mutableStateOf(true) }
+    var copiedTag by remember { mutableStateOf("") }
+
+    val hasHost = remember(baseUrl) { InviteLinkHelper.isConfiguredHostingUrl(baseUrl) }
+    val inviteWebUrl = remember(baseUrl, workspaceName, inviteUsername, inviteMode) {
+        InviteLinkHelper.buildInviteWebUrl(
+            baseUrl = baseUrl,
+            workspaceName = workspaceName,
+            username = inviteUsername,
+            mode = inviteMode
+        )
+    }
+    val apkUrl = remember(baseUrl) { InviteLinkHelper.buildDirectApkUrl(baseUrl) }
+    val deepLinkUrl = remember(workspaceName, inviteUsername, inviteMode) {
+        InviteLinkHelper.buildDeepLinkUri(
+            workspaceName = workspaceName,
+            username = inviteUsername,
+            mode = inviteMode
+        )
+    }
+    val qrPayload = remember(qrShowsDeepLink, deepLinkUrl, inviteWebUrl, hasHost) {
+        if (qrShowsDeepLink || !hasHost) deepLinkUrl else inviteWebUrl
+    }
+    val qrMatrix = remember(qrPayload) { QrCodeGenerator.generate(qrPayload) }
+    val fullMessage = remember(baseUrl, workspaceName, inviteUsername, inviteMode) {
+        InviteLinkHelper.buildInviteShareMessage(
+            baseUrl = baseUrl,
+            workspaceName = workspaceName,
+            username = inviteUsername,
+            mode = inviteMode
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Share, contentDescription = null, tint = ForestPrimary) },
+        title = {
+            Text(
+                if (targetAdmin != null) "Invite @${targetAdmin.username}" else "Invite & APK Download Links"
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .testTag("share_invite_dialog"),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Passwords and Shared Keys are never in URLs. Deep links & QR work offline; host public/ on GitHub Pages or a custom web server for web APK downloads.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+
+                if (qrMatrix != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                color = Color.White,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.padding(2.dp)
+                            ) {
+                                Canvas(
+                                    modifier = Modifier
+                                        .size(164.dp)
+                                        .padding(10.dp)
+                                        .testTag("invite_qr_code")
+                                ) {
+                                    val n = qrMatrix.size
+                                    val cellW = size.width / n
+                                    val cellH = size.height / n
+                                    for (r in 0 until n) {
+                                        for (c in 0 until n) {
+                                            if (qrMatrix.modules[r][c]) {
+                                                drawRect(
+                                                    color = Color(0xFF140D26),
+                                                    topLeft = Offset(c * cellW, r * cellH),
+                                                    size = Size(cellW + 0.4f, cellH + 0.4f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (qrShowsDeepLink || !hasHost) {
+                                    Button(
+                                        onClick = { qrShowsDeepLink = true },
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    ) { Text("QR: Deep Link", maxLines = 1) }
+                                    OutlinedButton(
+                                        onClick = { if (hasHost) qrShowsDeepLink = false },
+                                        enabled = hasHost,
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    ) { Text("QR: Web Page", maxLines = 1) }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { qrShowsDeepLink = true },
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    ) { Text("QR: Deep Link", maxLines = 1) }
+                                    Button(
+                                        onClick = { qrShowsDeepLink = false },
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    ) { Text("QR: Web Page", maxLines = 1) }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("Hosted Portal Base URL (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("invite_base_url_input")
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { baseUrl = InviteLinkHelper.DEFAULT_GITHUB_PAGES_TEMPLATE },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) { Text("GitHub Pages", maxLines = 1) }
+                    OutlinedButton(
+                        onClick = { baseUrl = ""; qrShowsDeepLink = true },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) { Text("App Link Only", maxLines = 1) }
+                }
+
+                OutlinedTextField(
+                    value = inviteUsername,
+                    onValueChange = { inviteUsername = it },
+                    label = { Text("Pre-fill Username (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("invite_username_input")
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (inviteMode == InviteMode.SIGN_IN) {
+                        Button(
+                            onClick = { inviteMode = InviteMode.SIGN_IN },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) { Text("Sign-In", maxLines = 1) }
+                        OutlinedButton(
+                            onClick = { inviteMode = InviteMode.REQUEST_ACCESS },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) { Text("Request Access", maxLines = 1) }
+                    } else {
+                        OutlinedButton(
+                            onClick = { inviteMode = InviteMode.SIGN_IN },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) { Text("Sign-In", maxLines = 1) }
+                        Button(
+                            onClick = { inviteMode = InviteMode.REQUEST_ACCESS },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) { Text("Request Access", maxLines = 1) }
+                    }
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Installed App Deep Link (Works Offline)", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text(deepLinkUrl, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(deepLinkUrl))
+                                copiedTag = "deep"
+                                onFeedback("Deep link copied!")
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("copy_deep_link_button")
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (copiedTag == "deep") "Copied App Deep Link" else "Copy Deep Link")
+                        }
+                    }
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Hosted Invite Web Link", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (hasHost) inviteWebUrl else "Set a GitHub Pages or custom web URL above",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(inviteWebUrl))
+                                copiedTag = "invite"
+                                onFeedback("Invite link copied!")
+                            },
+                            enabled = hasHost,
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("copy_invite_link_button")
+                        ) {
+                            Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (copiedTag == "invite") "Copied Invite Link" else "Copy Invite Link")
+                        }
+                    }
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Hosted Direct APK Link", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (hasHost) apkUrl else "Set a GitHub Pages or custom web URL above",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(apkUrl))
+                                copiedTag = "apk"
+                                onFeedback("Direct APK link copied!")
+                            },
+                            enabled = hasHost,
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("copy_apk_link_button")
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (copiedTag == "apk") "Copied APK Link" else "Copy Direct APK Link")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Join $workspaceName on Picnic Planner")
+                        putExtra(Intent.EXTRA_TEXT, fullMessage)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Share Picnic Planner Invite"))
+                    onFeedback("Share sheet opened.")
+                },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("share_invite_sheet_button")
+            ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Share Invite")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close") }
         }
     )
 }
