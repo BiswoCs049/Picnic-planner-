@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Forest
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Receipt
 import androidx.compose.material.icons.rounded.Settings
@@ -88,6 +89,7 @@ import com.example.ui.screens.AdminManagementScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.ExpensesScreen
 import com.example.ui.screens.MigrationReportDialog
+import com.example.ui.screens.NavigationMapScreen
 import com.example.ui.screens.OneTimeTempPasswordDialog
 import com.example.ui.screens.ParticipantsScreen
 import com.example.ui.screens.PaymentsScreen
@@ -108,6 +110,7 @@ const val ROUTE_DASHBOARD = "dashboard"
 const val ROUTE_PARTICIPANTS = "participants"
 const val ROUTE_PAYMENTS = "payments"
 const val ROUTE_PICNIC_PLANS = "picnic_plans"
+const val ROUTE_NAVIGATION_MAP = "navigation_map"
 const val ROUTE_EXPENSES = "expenses"
 const val ROUTE_REPORTS = "reports"
 const val ROUTE_ADMIN_MANAGEMENT = "admin_management"
@@ -125,6 +128,7 @@ private val AllDestinations = listOf(
     NavDestinationItem(ROUTE_PARTICIPANTS, "Participants", Icons.Rounded.Groups),
     NavDestinationItem(ROUTE_PAYMENTS, "Payments", Icons.Rounded.Payments),
     NavDestinationItem(ROUTE_PICNIC_PLANS, "Picnic Plans", Icons.Rounded.Event),
+    NavDestinationItem(ROUTE_NAVIGATION_MAP, "Route Map", Icons.Rounded.Navigation),
     NavDestinationItem(ROUTE_EXPENSES, "Expenses", Icons.Rounded.Receipt),
     NavDestinationItem(ROUTE_REPORTS, "Reports", Icons.Rounded.Assessment),
     NavDestinationItem(ROUTE_ADMIN_MANAGEMENT, "Admin Management", Icons.Rounded.AdminPanelSettings),
@@ -167,6 +171,7 @@ fun PicnicWorkspaceScaffold(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var pendingMapPlan by remember { mutableStateOf<com.example.data.model.PicnicPlan?>(null) }
 
     val visibleDestinations = remember(viewModel.currentAdmin) {
         val admin = viewModel.currentAdmin
@@ -515,7 +520,21 @@ fun PicnicWorkspaceScaffold(
                                                 data = data,
                                                 onSavePlan = viewModel::savePlan,
                                                 onUpdateStatus = viewModel::updatePlanStatus,
-                                                onDeleteOrArchivePlan = viewModel::deleteOrArchivePlan
+                                                onDeleteOrArchivePlan = viewModel::deleteOrArchivePlan,
+                                                onNavigateToPlan = { plan ->
+                                                    pendingMapPlan = plan
+                                                    navigateTo(ROUTE_NAVIGATION_MAP)
+                                                }
+                                            )
+                                        }
+                                        composable(ROUTE_NAVIGATION_MAP) {
+                                            NavigationMapScreen(
+                                                data = data,
+                                                initialPlan = pendingMapPlan,
+                                                onConsumeInitialPlan = { pendingMapPlan = null },
+                                                onFeedback = { msg ->
+                                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                                }
                                             )
                                         }
                                         composable(ROUTE_EXPENSES) {

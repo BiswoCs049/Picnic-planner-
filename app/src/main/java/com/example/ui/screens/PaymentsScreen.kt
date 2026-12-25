@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.Payment
 import com.example.data.model.PaymentMethod
 import com.example.data.model.PaymentStatus
+import com.example.data.model.PaymentValidationResult
 import com.example.data.model.PicnicFinancialMath
 import com.example.data.model.PicnicParticipant
 import com.example.ui.components.ConfirmActionDialog
@@ -124,11 +125,8 @@ fun PaymentsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            val activePayments = remember(data.payments) { data.payments.filter { !it.voided } }
-            val avgPayment = if (activePayments.isNotEmpty()) {
-                activePayments.sumOf { it.amount } / activePayments.size
-            } else {
-                0.0
+            val collectionSummary = remember(data.payments) {
+                PicnicFinancialMath.computeCollectionSummary(data.payments)
             }
             val minLabel = PicnicFinancialMath.MIN_PAYMENT_AMOUNT.toInt()
             val defaultLabel = PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT.toInt()
@@ -185,14 +183,19 @@ fun PaymentsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
+                                val extraSuffix = if (collectionSummary.extraCount > 0) " • ${collectionSummary.extraCount} extra" else ""
                                 Text(
-                                    text = "${activePayments.size} txn(s) • Avg ${ReportExporter.formatMoney(currency, avgPayment)}",
+                                    text = "${collectionSummary.count} txn(s) • Avg ${ReportExporter.formatMoney(currency, collectionSummary.averageAmount)}$extraSuffix",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MeadowEmerald,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = "Flexible: pay any amount ≥ $currency$minLabel",
+                                    text = if (collectionSummary.count > 0) {
+                                        "Range: ${ReportExporter.formatMoney(currency, collectionSummary.minAmount)} – ${ReportExporter.formatMoney(currency, collectionSummary.maxAmount)}"
+                                    } else {
+                                        "Flexible: pay any amount ≥ $currency$minLabel"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -468,16 +471,13 @@ private fun RecordEditPaymentDialog(
     }
     var regExpanded by remember { mutableStateOf(false) }
 
-    val defaultAmountText = PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT.toInt().toString()
-    val minAmount = PicnicFinancialMath.MIN_PAYMENT_AMOUNT
-    val minAmountLabel = minAmount.toInt()
-    val quickAmounts = remember { listOf(300, 500, 750, 1000, 1500) }
+    val defaultAmountText = PicnicFinancialMath.formatCompactAmount(PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT)
+    val minAmountLabel = PicnicFinancialMath.MIN_PAYMENT_AMOUNT.toInt()
+    val quickAmounts = remember { PicnicFinancialMath.quickPaymentOptions() }
 
     var amountText by remember {
         mutableStateOf(
-            existing?.amount?.let {
-                if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()
-            } ?: defaultAmountText
+            existing?.amount?.let { PicnicFinancialMath.formatCompactAmount(it) } ?: defaultAmountText
         )
     }
     var dateText by remember { mutableStateOf(existing?.paymentDate ?: today) }
@@ -485,17 +485,21 @@ private fun RecordEditPaymentDialog(
     var reference by remember { mutableStateOf(existing?.reference ?: "") }
     var description by remember { mutableStateOf(existing?.description ?: "") }
 
-    val parsedAmount = amountText.toDoubleOrNull() ?: 0.0
+    val parsedAmount = amountText.toDoubleOrNull() ?: Double.NaN
     val maxBeforeExtra = if (existing == null) {
         selectedReg?.remainingBalance ?: 0.0
     } else {
         (selectedReg?.remainingBalance ?: 0.0) + existing.amount
     }
-    val isBelowMin = parsedAmount < minAmount
-    val exceedsBalance = !isBelowMin && parsedAmount > maxBeforeExtra + 0.009
-    val extraAmount = (parsedAmount - maxBeforeExtra).coerceAtLeast(0.0)
+    val validation = PicnicFinancialMath.validatePaymentInput(
+        amount = parsedAmount,
+        remainingBalance = maxBeforeExtra,
+        currency = currency
+    )
+    val isBelowMin = !validation.isValid
+    val exceedsBalance = validation is PaymentValidationResult.ValidExtra
     val resolvedOverpaymentAuth = (existing?.overpaymentAuthorized == true) || exceedsBalance
-    val isValid = !isBelowMin && selectedReg != null
+    val isValid = validation.isValid && selectedReg != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -607,18 +611,18 @@ private fun RecordEditPaymentDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                "Minimum payment is ${ReportExporter.formatMoney(currency, minAmount)}. Default is ${ReportExporter.formatMoney(currency, PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT)}.",
+                                text = validation.message,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = BerryCrimson
                             )
                         }
                     }
-                } else if (exceedsBalance) {
+                } else {
                     Surface(
                         color = MeadowEmeraldContainer,
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, MeadowEmerald.copy(alpha = 0.25f)),
-                        modifier = Modifier.testTag("payment_extra_info_banner")
+                        modifier = Modifier.testTag(if (exceedsBalance) "payment_extra_info_banner" else "payment_valid_info_banner")
                     ) {
                         Row(
                             modifier = Modifier.padding(10.dp),
@@ -632,7 +636,7 @@ private fun RecordEditPaymentDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                "Includes +${ReportExporter.formatMoney(currency, extraAmount)} extra contribution — allowed and marked on receipt.",
+                                text = validation.message,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MeadowEmerald
                             )

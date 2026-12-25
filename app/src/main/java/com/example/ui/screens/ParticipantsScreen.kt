@@ -445,16 +445,22 @@ private fun SettlePaymentSliderDialog(
     val minLabel = minAmount.toInt()
     val defaultAmount = PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT
     val defaultLabel = defaultAmount.toInt()
-    val quickAmounts = remember { listOf(300, 500, 750, 1000, 1500) }
+    val quickAmounts = remember { PicnicFinancialMath.quickPaymentOptions() }
 
     var amountInputText by remember(reg?.id) {
-        mutableStateOf(defaultLabel.toString())
+        mutableStateOf(PicnicFinancialMath.formatCompactAmount(defaultAmount))
     }
-    val enteredAmount = amountInputText.toDoubleOrNull() ?: 0.0
+    val parsedInput = amountInputText.toDoubleOrNull() ?: Double.NaN
+    val enteredAmount = if (parsedInput.isNaN() || parsedInput.isInfinite()) 0.0 else parsedInput
+    val validation = PicnicFinancialMath.validatePaymentInput(
+        amount = parsedInput,
+        remainingBalance = maxDue,
+        currency = currency
+    )
     val settledAmount = PicnicFinancialMath.roundCents(enteredAmount)
-    val isBelowMin = enteredAmount < minAmount
-    val isExtraContribution = !isBelowMin && enteredAmount > maxDue + 0.009
-    val extraAmount = (enteredAmount - maxDue).coerceAtLeast(0.0)
+    val isBelowMin = !validation.isValid
+    val isExtraContribution = validation is com.example.data.model.PaymentValidationResult.ValidExtra
+    val extraAmount = PicnicFinancialMath.computeExtraContribution(maxDue, enteredAmount)
     val balanceAfter = PicnicFinancialMath.roundCents((maxDue - enteredAmount.coerceAtLeast(0.0)).coerceAtLeast(0.0))
 
     AlertDialog(
@@ -533,15 +539,11 @@ private fun SettlePaymentSliderDialog(
                         supportingText = {
                             if (isBelowMin) {
                                 Text(
-                                    "Minimum payment is ${ReportExporter.formatMoney(currency, minAmount)}. Default is ${ReportExporter.formatMoney(currency, defaultAmount)}.",
+                                    text = validation.message,
                                     color = adaptiveCrimsonColor()
                                 )
-                            } else if (isExtraContribution) {
-                                Text(
-                                    "Includes +${ReportExporter.formatMoney(currency, extraAmount)} extra contribution — allowed."
-                                )
                             } else {
-                                Text("Default $currency$defaultLabel • Min $currency$minLabel • Any amount ≥ $currency$minLabel allowed")
+                                Text(text = validation.message)
                             }
                         },
                         modifier = Modifier

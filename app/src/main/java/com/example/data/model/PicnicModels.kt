@@ -456,6 +456,42 @@ data class RecalculatedRegistration(
     val paymentStatus: PaymentStatus
 )
 
+sealed class PaymentValidationResult(
+    val isValid: Boolean,
+    open val message: String
+) {
+    data class InvalidAmount(
+        override val message: String,
+        val shortfallToMin: Double = 0.0
+    ) : PaymentValidationResult(isValid = false, message = message)
+
+    data class ValidPartial(
+        val cleanAmount: Double,
+        val remainingAfter: Double,
+        override val message: String
+    ) : PaymentValidationResult(isValid = true, message = message)
+
+    data class ValidExact(
+        val cleanAmount: Double,
+        override val message: String
+    ) : PaymentValidationResult(isValid = true, message = message)
+
+    data class ValidExtra(
+        val cleanAmount: Double,
+        val extraContribution: Double,
+        override val message: String
+    ) : PaymentValidationResult(isValid = true, message = message)
+}
+
+data class CollectionSummary(
+    val totalCollected: Double = 0.0,
+    val count: Int = 0,
+    val averageAmount: Double = 0.0,
+    val minAmount: Double = 0.0,
+    val maxAmount: Double = 0.0,
+    val extraCount: Int = 0
+)
+
 object PicnicFinancialMath {
     const val MASTER_SUPER_ADMIN_EMAIL = "biswoprakash337@gmail.com"
     const val MASTER_SUPER_ADMIN_ACCOUNT_KEY = "biswo"
@@ -511,10 +547,108 @@ object PicnicFinancialMath {
         }
     }
 
-    fun validatePaymentAmount(amount: Double): Double {
+    fun quickPaymentOptions(): List<Int> = listOf(300, 500, 750, 1000, 1500)
+
+    fun formatCompactAmount(amount: Double): String {
+        val clean = roundCents(amount)
+        return if (clean % 1.0 == 0.0) clean.toLong().toString()
+        else String.format(java.util.Locale.US, "%.2f", clean)
+    }
+
+    fun computeExtraContribution(remainingBalance: Double, paymentAmount: Double): Double {
+        if (paymentAmount.isNaN() || paymentAmount.isInfinite()) return 0.0
+        val cleanRemaining = max(0.0, roundCents(remainingBalance))
+        val cleanAmount = roundCents(paymentAmount)
+        return if (cleanAmount > cleanRemaining + 0.009) roundCents(cleanAmount - cleanRemaining) else 0.0
+    }
+
+    fun validatePaymentInput(
+        amount: Double,
+        remainingBalance: Double,
+        currency: String = ""
+    ): PaymentValidationResult {
+        val minFormatted = "$currency${formatCompactAmount(MIN_PAYMENT_AMOUNT)}"
+        val defaultFormatted = "$currency${formatCompactAmount(DEFAULT_CONTRIBUTION_AMOUNT)}"
+        if (amount.isNaN() || amount.isInfinite() || amount <= 0.0) {
+            return PaymentValidationResult.InvalidAmount(
+                message = "Enter a valid amount of at least $minFormatted (default is $defaultFormatted).",
+                shortfallToMin = MIN_PAYMENT_AMOUNT
+            )
+        }
         val cleanAmount = roundCents(amount)
-        require(cleanAmount >= MIN_PAYMENT_AMOUNT) {
-            "Minimum payment amount is ${MIN_PAYMENT_AMOUNT.toInt()}. Default is ${DEFAULT_CONTRIBUTION_AMOUNT.toInt()}, and any amount of ${MIN_PAYMENT_AMOUNT.toInt()} or more is allowed."
+        if (cleanAmount < MIN_PAYMENT_AMOUNT) {
+            val shortfall = roundCents(MIN_PAYMENT_AMOUNT - cleanAmount)
+            return PaymentValidationResult.InvalidAmount(
+                message = "Add $currency${formatCompactAmount(shortfall)} more to reach the minimum payment of $minFormatted (default is $defaultFormatted).",
+                shortfallToMin = shortfall
+            )
+        }
+        val cleanRemaining = max(0.0, roundCents(remainingBalance))
+        val extra = computeExtraContribution(cleanRemaining, cleanAmount)
+        return when {
+            extra > 0.009 -> PaymentValidationResult.ValidExtra(
+                cleanAmount = cleanAmount,
+                extraContribution = extra,
+                message = "Includes +$currency${formatCompactAmount(extra)} extra contribution — allowed and marked on receipt."
+            )
+            cleanRemaining > 0.009 && cleanAmount >= cleanRemaining - 0.009 -> PaymentValidationResult.ValidExact(
+                cleanAmount = cleanAmount,
+                message = "Settles the full remaining balance of $currency${formatCompactAmount(cleanRemaining)}."
+            )
+            else -> {
+                val after = max(0.0, roundCents(cleanRemaining - cleanAmount))
+                PaymentValidationResult.ValidPartial(
+                    cleanAmount = cleanAmount,
+                    remainingAfter = after,
+                    message = "Partial payment accepted. Remaining balance after payment: $currency${formatCompactAmount(after)}."
+                )
+            }
+        }
+    }
+
+    fun computeCollectionSummary(payments: List<Payment>): CollectionSummary {
+        val active = payments.filter { !it.voided && it.amount > 0.0 }
+        if (active.isEmpty()) return CollectionSummary()
+        val total = roundCents(active.sumOf { it.amount })
+        val count = active.size
+        return CollectionSummary(
+            totalCollected = total,
+            count = count,
+            averageAmount = roundCents(total / count),
+            minAmount = roundCents(active.minOf { it.amount }),
+            maxAmount = roundCents(active.maxOf { it.amount }),
+            extraCount = active.count { it.overpaymentAuthorized }
+        )
+    }
+
+    fun buildPaymentFeedbackMessage(
+        currency: String,
+        participantName: String,
+        amount: Double,
+        remainingAfter: Double,
+        extraAmount: Double
+    ): String {
+        val amountText = "$currency${formatCompactAmount(amount)}"
+        return when {
+            extraAmount > 0.009 ->
+                "Recorded $amountText for $participantName (includes +$currency${formatCompactAmount(extraAmount)} extra contribution)."
+            remainingAfter <= 0.009 ->
+                "Recorded $amountText for $participantName — balance is now fully paid."
+            else ->
+                "Recorded $amountText for $participantName — $currency${formatCompactAmount(remainingAfter)} remaining."
+        }
+    }
+
+    fun validatePaymentAmount(amount: Double): Double {
+        require(!amount.isNaN() && !amount.isInfinite()) {
+            "Enter a valid payment amount of at least ${MIN_PAYMENT_AMOUNT.toInt()} (default is ${DEFAULT_CONTRIBUTION_AMOUNT.toInt()})."
+        }
+        val cleanAmount = roundCents(amount)
+        if (cleanAmount < MIN_PAYMENT_AMOUNT) {
+            val shortfall = roundCents(MIN_PAYMENT_AMOUNT - max(0.0, cleanAmount))
+            throw IllegalArgumentException(
+                "Minimum payment amount is ${MIN_PAYMENT_AMOUNT.toInt()} (add ${formatCompactAmount(shortfall)} more). Default is ${DEFAULT_CONTRIBUTION_AMOUNT.toInt()}, and any amount of ${MIN_PAYMENT_AMOUNT.toInt()} or more is allowed."
+            )
         }
         return cleanAmount
     }

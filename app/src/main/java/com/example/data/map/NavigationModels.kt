@@ -1,0 +1,272 @@
+package com.example.data.map
+
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.asinh
+import kotlin.math.atan
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sinh
+import kotlin.math.sqrt
+import kotlin.math.tan
+
+data class GeoPoint(
+    val lat: Double,
+    val lon: Double
+)
+
+data class PlaceSuggestion(
+    val displayName: String,
+    val point: GeoPoint
+)
+
+data class RouteStep(
+    val instruction: String,
+    val roadName: String,
+    val distanceMeters: Double,
+    val durationSeconds: Double,
+    val isToll: Boolean
+)
+
+enum class RoutePreference(val label: String) {
+    SHORTEST("Shortest Path"),
+    FEWEST_TOLLS("Fewer Tolls"),
+    BALANCED("Best Match")
+}
+
+data class NavigationRoute(
+    val id: String,
+    val label: String,
+    val distanceMeters: Double,
+    val durationSeconds: Double,
+    val tollCount: Int,
+    val tollSegments: List<String>,
+    val geometry: List<GeoPoint>,
+    val steps: List<RouteStep>,
+    val isShortest: Boolean = false,
+    val isFewestTolls: Boolean = false
+)
+
+object NavigationMath {
+    private const val EARTH_RADIUS_METERS = 6_371_000.0
+    private val TOLL_KEYWORDS = listOf(
+        "toll",
+        "turnpike",
+        "expressway",
+        "tollway",
+        "thruway",
+        "motorway",
+        "autoroute",
+        "peage",
+        "péage",
+        "maut",
+        "autopista",
+        "tpk",
+        "nh-",
+        "nh ",
+        "national highway",
+        "highway plaza",
+        "plaza"
+    )
+
+    fun haversineMeters(a: GeoPoint, b: GeoPoint): Double {
+        val dLat = Math.toRadians(b.lat - a.lat)
+        val dLon = Math.toRadians(b.lon - a.lon)
+        val lat1 = Math.toRadians(a.lat)
+        val lat2 = Math.toRadians(b.lat)
+        val h = sin(dLat / 2) * sin(dLat / 2) +
+            cos(lat1) * cos(lat2) * sin(dLon / 2) * sin(dLon / 2)
+        val c = 2 * atan2(sqrt(h), sqrt(max(0.0, 1.0 - h)))
+        return EARTH_RADIUS_METERS * c
+    }
+
+    fun isTollIndicator(text: String): Boolean {
+        if (text.isBlank()) return false
+        val lower = text.lowercase(Locale.US)
+        return TOLL_KEYWORDS.any { keyword -> lower.contains(keyword) }
+    }
+
+    fun countTollSegments(steps: List<RouteStep>): Pair<Int, List<String>> {
+        val detected = linkedSetOf<String>()
+        var count = 0
+        var inTollRun = false
+        for (step in steps) {
+            val marked = step.isToll || isTollIndicator(step.roadName) || isTollIndicator(step.instruction)
+            if (marked) {
+                val label = step.roadName.trim().ifBlank { "Toll road segment" }
+                detected.add(label)
+                if (!inTollRun) {
+                    count++
+                    inTollRun = true
+                }
+            } else {
+                inTollRun = false
+            }
+        }
+        return count to detected.toList()
+    }
+
+    fun rankAndLabelRoutes(rawRoutes: List<NavigationRoute>): List<NavigationRoute> {
+        if (rawRoutes.isEmpty()) return emptyList()
+        val minDistance = rawRoutes.minOf { it.distanceMeters }
+        val minTolls = rawRoutes.minOf { it.tollCount }
+        val tagged = rawRoutes.mapIndexed { idx, route ->
+            val shortest = route.distanceMeters <= minDistance + 50.0
+            val fewest = route.tollCount == minTolls
+            val label = when {
+                shortest && fewest && route.tollCount == 0 -> "Shortest & Toll-Free"
+                shortest && fewest -> "Shortest & Fewer Tolls"
+                shortest -> "Shortest Path"
+                fewest && route.tollCount == 0 -> "Toll-Free Route"
+                fewest -> "Fewer Tollgates"
+                else -> "Alternate ${idx + 1}"
+            }
+            route.copy(
+                label = label,
+                isShortest = shortest,
+                isFewestTolls = fewest
+            )
+        }
+        return tagged.sortedWith(
+            compareBy<NavigationRoute> { it.tollCount }
+                .thenBy { it.distanceMeters }
+                .thenBy { it.durationSeconds }
+        )
+    }
+
+    fun selectBestRoute(
+        routes: List<NavigationRoute>,
+        preference: RoutePreference
+    ): NavigationRoute? {
+        if (routes.isEmpty()) return null
+        return when (preference) {
+            RoutePreference.SHORTEST -> routes.minWithOrNull(
+                compareBy<NavigationRoute> { it.distanceMeters }.thenBy { it.tollCount }
+            )
+            RoutePreference.FEWEST_TOLLS -> routes.minWithOrNull(
+                compareBy<NavigationRoute> { it.tollCount }.thenBy { it.distanceMeters }
+            )
+            RoutePreference.BALANCED -> routes.minByOrNull { route ->
+                val tollPenaltyMeters = route.tollCount * 6_000.0
+                route.distanceMeters + tollPenaltyMeters
+            }
+        }
+    }
+
+    fun formatDistance(meters: Double): String {
+        if (meters.isNaN() || meters.isInfinite() || meters < 0.0) return "0 m"
+        return if (meters < 1000.0) {
+            "${meters.toInt()} m"
+        } else {
+            val km = meters / 1000.0
+            if (km >= 100.0) String.format(Locale.US, "%.0f km", km)
+            else String.format(Locale.US, "%.1f km", km)
+        }
+    }
+
+    fun formatDuration(seconds: Double): String {
+        if (seconds.isNaN() || seconds.isInfinite() || seconds <= 0.0) return "1 min"
+        val totalMinutes = max(1, (seconds / 60.0).toInt())
+        val hours = totalMinutes / 60
+        val mins = totalMinutes % 60
+        return when {
+            hours == 0 -> "$mins min"
+            mins == 0 -> "$hours hr"
+            else -> "$hours hr $mins min"
+        }
+    }
+
+    fun latLonToWorldPixel(lat: Double, lon: Double, zoom: Int, tileSize: Double = 256.0): Pair<Double, Double> {
+        val clampedLat = lat.coerceIn(-85.0511, 85.0511)
+        val n = 2.0.pow(zoom.toDouble())
+        val x = ((lon + 180.0) / 360.0) * n * tileSize
+        val latRad = Math.toRadians(clampedLat)
+        val y = ((1.0 - ln(tan(latRad) + 1.0 / cos(latRad)) / PI) / 2.0) * n * tileSize
+        return x to y
+    }
+
+    fun worldPixelToLatLon(x: Double, y: Double, zoom: Int, tileSize: Double = 256.0): GeoPoint {
+        val n = 2.0.pow(zoom.toDouble())
+        val lon = (x / (n * tileSize)) * 360.0 - 180.0
+        val latRad = atan(sinh(PI * (1.0 - 2.0 * y / (n * tileSize))))
+        val lat = Math.toDegrees(latRad).coerceIn(-85.0511, 85.0511)
+        return GeoPoint(lat = lat, lon = lon.coerceIn(-180.0, 180.0))
+    }
+
+    fun computeFitZoom(
+        points: List<GeoPoint>,
+        widthPx: Float,
+        heightPx: Float,
+        paddingPx: Float = 96f,
+        tileSize: Double = 256.0
+    ): Pair<GeoPoint, Int> {
+        if (points.isEmpty()) return GeoPoint(20.5937, 78.9629) to 5
+        if (points.size == 1) return points.first() to 13
+        val minLat = points.minOf { it.lat }
+        val maxLat = points.maxOf { it.lat }
+        val minLon = points.minOf { it.lon }
+        val maxLon = points.maxOf { it.lon }
+        val center = GeoPoint(
+            lat = (minLat + maxLat) / 2.0,
+            lon = (minLon + maxLon) / 2.0
+        )
+        val availW = max(120.0, (widthPx - paddingPx * 2).toDouble())
+        val availH = max(120.0, (heightPx - paddingPx * 2).toDouble())
+
+        var bestZoom = 12
+        for (z in 16 downTo 2) {
+            val (x1, y1) = latLonToWorldPixel(maxLat, minLon, z, tileSize)
+            val (x2, y2) = latLonToWorldPixel(minLat, maxLon, z, tileSize)
+            val spanX = kotlin.math.abs(x2 - x1)
+            val spanY = kotlin.math.abs(y2 - y1)
+            if (spanX <= availW && spanY <= availH) {
+                bestZoom = z
+                break
+            }
+        }
+        return center to bestZoom
+    }
+
+    fun clampTileX(x: Int, zoom: Int): Int {
+        val maxTiles = 1 shl zoom.coerceIn(0, 19)
+        return ((x % maxTiles) + maxTiles) % maxTiles
+    }
+
+    fun buildGoogleMapsDirectionsUrl(
+        origin: GeoPoint?,
+        originQuery: String,
+        destination: GeoPoint?,
+        destinationQuery: String,
+        avoidTolls: Boolean
+    ): String {
+        val originParam = if (origin != null) {
+            "${origin.lat},${origin.lon}"
+        } else {
+            originQuery.trim()
+        }
+        val destParam = if (destination != null) {
+            "${destination.lat},${destination.lon}"
+        } else {
+            destinationQuery.trim()
+        }
+        val encodedOrigin = URLEncoder.encode(originParam, StandardCharsets.UTF_8.name())
+        val encodedDest = URLEncoder.encode(destParam, StandardCharsets.UTF_8.name())
+        val avoid = if (avoidTolls) "&avoid=tolls" else ""
+        return "https://www.google.com/maps/dir/?api=1&origin=$encodedOrigin&destination=$encodedDest&travelmode=driving$avoid"
+    }
+
+    fun isSameRoute(a: NavigationRoute, b: NavigationRoute): Boolean {
+        val distDiff = kotlin.math.abs(a.distanceMeters - b.distanceMeters)
+        val durDiff = kotlin.math.abs(a.durationSeconds - b.durationSeconds)
+        return distDiff < 120.0 && durDiff < 45.0 && a.tollCount == b.tollCount
+    }
+
+    fun floorTile(worldCoord: Double, tileSize: Double = 256.0): Int = floor(worldCoord / tileSize).toInt()
+}

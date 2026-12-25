@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.SportsHandball
@@ -68,6 +69,7 @@ import com.example.ui.components.EmptyMeadowState
 import com.example.ui.components.PaymentStatusBadge
 import com.example.ui.components.PicnicStatusBadge
 import com.example.ui.components.SearchInputBar
+import com.example.ui.theme.ForestPrimary
 import com.example.ui.theme.adaptiveCrimsonColor
 import com.example.ui.theme.adaptiveEmeraldColor
 import com.example.ui.viewmodel.WorkspaceDataState
@@ -81,7 +83,8 @@ fun PicnicPlansScreen(
     data: WorkspaceDataState,
     onSavePlan: (PicnicPlan) -> Unit,
     onUpdateStatus: (PicnicPlan, PicnicStatus) -> Unit,
-    onDeleteOrArchivePlan: (PicnicPlan) -> Unit
+    onDeleteOrArchivePlan: (PicnicPlan) -> Unit,
+    onNavigateToPlan: (PicnicPlan) -> Unit = {}
 ) {
     val currency = data.settings?.currencySymbol ?: "$"
     var search by remember { mutableStateOf("") }
@@ -166,7 +169,8 @@ fun PicnicPlansScreen(
                     currency = currency,
                     onClick = { viewingSummary = summary },
                     onEdit = { editingPlan = summary.plan },
-                    onDelete = { deletingPlan = summary.plan }
+                    onDelete = { deletingPlan = summary.plan },
+                    onNavigate = { onNavigateToPlan(summary.plan) }
                 )
             }
         }
@@ -232,7 +236,8 @@ private fun PicnicPlanCard(
     currency: String,
     onClick: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onNavigate: () -> Unit
 ) {
     val p = summary.plan
     val budgetRatio = if (p.estimatedBudget > 0.0) {
@@ -319,6 +324,12 @@ private fun PicnicPlanCard(
                     )
                 }
                 Row {
+                    IconButton(
+                        onClick = onNavigate,
+                        modifier = Modifier.testTag("navigate_plan_btn_${p.id}")
+                    ) {
+                        Icon(Icons.Rounded.Navigation, contentDescription = "Navigate to destination", tint = ForestPrimary)
+                    }
                     IconButton(onClick = onEdit) {
                         Icon(Icons.Rounded.Edit, contentDescription = "Edit plan", tint = MaterialTheme.colorScheme.primary)
                     }
