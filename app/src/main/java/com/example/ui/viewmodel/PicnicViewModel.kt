@@ -94,6 +94,9 @@ class PicnicViewModel(
     private val _revokedSessionReason = MutableStateFlow<String?>(null)
     val revokedSessionReason: StateFlow<String?> = _revokedSessionReason.asStateFlow()
 
+    private val _trustedDeviceStatus = MutableStateFlow<com.example.data.remote.TrustedDeviceStatus?>(null)
+    val trustedDeviceStatus: StateFlow<com.example.data.remote.TrustedDeviceStatus?> = _trustedDeviceStatus.asStateFlow()
+
     init {
         if (!currentAdmin.isMainSuperAdmin && currentAdmin.uid.isNotBlank()) {
             viewModelScope.launch {
@@ -104,6 +107,8 @@ class PicnicViewModel(
                         }
                     }
             }
+        } else if (currentAdmin.isMainSuperAdmin) {
+            refreshTrustedDeviceStatus()
         }
     }
 
@@ -529,6 +534,42 @@ class PicnicViewModel(
     fun updateWorkspaceSettings(workspaceName: String, currencySymbol: String, newSharedKey: String?) {
         runAction("Workspace settings saved.") {
             adminAuthRepo.updateSharedSettings(currentAdmin, workspaceName, currencySymbol, newSharedKey)
+        }
+    }
+
+    fun refreshTrustedDeviceStatus() {
+        if (!currentAdmin.isMainSuperAdmin) return
+        viewModelScope.launch {
+            adminAuthRepo.fetchTrustedDeviceStatus()
+                .onSuccess { status -> _trustedDeviceStatus.value = status }
+        }
+    }
+
+    fun trustCurrentDevice() {
+        viewModelScope.launch {
+            _busy.value = true
+            val res = adminAuthRepo.bindCurrentDeviceAsTrusted(currentAdmin)
+            _busy.value = false
+            res.onSuccess { record ->
+                _trustedDeviceStatus.value = com.example.data.remote.TrustedDeviceStatus.ThisDeviceTrusted(record)
+                _feedback.value = "This device is now your sole trusted device (passwordless open enabled)."
+            }.onFailure { err ->
+                _errorBanner.value = err.localizedMessage ?: "Could not register this device."
+            }
+        }
+    }
+
+    fun revokeTrustedDevice() {
+        viewModelScope.launch {
+            _busy.value = true
+            val res = adminAuthRepo.revokeTrustedDevice(currentAdmin)
+            _busy.value = false
+            res.onSuccess {
+                _trustedDeviceStatus.value = com.example.data.remote.TrustedDeviceStatus.NoneRegistered
+                _feedback.value = "Trusted device removed. ID and password are now required on all devices."
+            }.onFailure { err ->
+                _errorBanner.value = err.localizedMessage ?: "Could not revoke trusted device."
+            }
         }
     }
 

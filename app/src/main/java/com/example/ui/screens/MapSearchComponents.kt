@@ -88,9 +88,9 @@ fun SmartPlaceSearchSection(
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
-                label = { Text("Smart place search (e.g. cafes open now within 2 km)") },
-                placeholder = { Text("Search places, 'resturant', or 'fuel along route'") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ForestPrimary) },
+                label = { Text("Search Odisha places (e.g. Puri, cafes within 2 km)") },
+                placeholder = { Text("Try 'bhubneswar', 'chilka', 'resturant', or 'fuel along route'") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 trailingIcon = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (isSuggesting) {
@@ -191,7 +191,7 @@ fun SmartPlaceSearchSection(
                     Text(
                         text = "Tap / Tab",
                         style = MaterialTheme.typography.labelSmall,
-                        color = ForestPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -257,7 +257,7 @@ fun SmartPlaceSearchSection(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.Place, contentDescription = null, tint = ForestPrimary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Place, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = shortName,

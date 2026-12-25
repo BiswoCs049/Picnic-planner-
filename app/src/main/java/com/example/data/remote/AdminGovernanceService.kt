@@ -64,12 +64,14 @@ internal class AdminGovernanceService(
             )
             return Result.failure(IllegalArgumentException("Enter Super Admin password to confirm."))
         }
-        val biswoSnap = db.collection("admin_accounts")
-            .document(PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY)
-            .get()
-            .await()
-        val account = biswoSnap.toObject(AdminAccount::class.java)
+        val biswoSnap = resolveMasterBiswoDocument(db, currentAdmin.accountKey)
             ?: return Result.failure(IllegalStateException("Super Admin credential record not found."))
+        val account = runCatching {
+            biswoSnap.toObject(
+                AdminAccount::class.java,
+                com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+        }.getOrNull() ?: AdminAccountListBuilder.parseAdminAccountFromMap(biswoSnap.id, biswoSnap.data ?: emptyMap())
 
         if (!PasswordHasher.verifySecret(candidatePassword, account.passwordHash, account.passwordSalt)) {
             logAuditEvent(
@@ -87,15 +89,13 @@ internal class AdminGovernanceService(
 
         if (PasswordHasher.needsRehash(account.passwordHash)) {
             val upgraded = PasswordHasher.hashSecret(candidatePassword)
-            db.collection("admin_accounts")
-                .document(PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY)
-                .update(
-                    mapOf(
-                        "passwordHash" to upgraded.hash,
-                        "passwordSalt" to upgraded.salt,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+            biswoSnap.reference.update(
+                mapOf(
+                    "passwordHash" to upgraded.hash,
+                    "passwordSalt" to upgraded.salt,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
         }
         return Result.success(Unit)
     }
@@ -611,6 +611,50 @@ internal class AdminGovernanceService(
     companion object {
         const val TEMP_PASSWORD_TTL_MILLIS = 24L * 60L * 60L * 1000L
 
+        suspend fun resolveMasterBiswoDocument(
+            db: FirebaseFirestore,
+            preferredKey: String = ""
+        ): com.google.firebase.firestore.DocumentSnapshot? {
+            val candidates = linkedSetOf(
+                preferredKey.trim(),
+                PicnicFinancialMath.MASTER_SUPER_ADMIN_ACCOUNT_KEY,
+                "biswo_py",
+                "biswopy",
+                PicnicFinancialMath.MASTER_SUPER_ADMIN_ALIAS
+            ).filter { it.isNotBlank() }
+
+            for (key in candidates) {
+                val snap = runCatching { db.collection("admin_accounts").document(key).get().await() }.getOrNull()
+                if (snap != null && snap.exists()) {
+                    val data = snap.data.orEmpty()
+                    val email = (data["email"] as? String).orEmpty()
+                    val username = (data["username"] as? String).orEmpty()
+                    if (PicnicFinancialMath.isMasterSuperAdmin(email, username, snap.id)) {
+                        return snap
+                    }
+                }
+            }
+
+            val byEmail = runCatching {
+                db.collection("admin_accounts")
+                    .whereEqualTo("email", PicnicFinancialMath.MASTER_SUPER_ADMIN_EMAIL)
+                    .limit(5)
+                    .get()
+                    .await()
+            }.getOrNull()
+            val emailHit = byEmail?.documents?.firstOrNull { it.exists() }
+            if (emailHit != null) return emailHit
+
+            val byUsername = runCatching {
+                db.collection("admin_accounts")
+                    .whereEqualTo("username", PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME)
+                    .limit(5)
+                    .get()
+                    .await()
+            }.getOrNull()
+            return byUsername?.documents?.firstOrNull { it.exists() }
+        }
+
         fun auditPayload(
             actorUid: String,
             actorUsername: String,
@@ -626,7 +670,7 @@ internal class AdminGovernanceService(
             "adminUid" to actorUid,
             "adminUsername" to actorUsername.ifBlank { "system" }.take(40),
             "actorUsername" to actorUsername.ifBlank { "system" }.take(40),
-            "targetAccountKey" to targetAccountKey.take(80),
+            "targetAccountKey" to targetAccountKey.take(60),
             "actionType" to actionType.take(50),
             "entityType" to "ADMIN",
             "entityId" to entityId.take(128),

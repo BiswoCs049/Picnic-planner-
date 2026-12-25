@@ -152,14 +152,24 @@ object SmartMapSearchEngine {
     fun correctWord(word: String, extraCandidates: List<String> = emptyList()): Pair<String, Boolean> {
         val clean = word.trim().lowercase(Locale.US)
         if (clean.length < 4) return word to false
-        if (clean in PLACE_VOCABULARY || clean in CATEGORY_SYNONYMS.keys) return clean to false
+        if (clean in PLACE_VOCABULARY ||
+            clean in CATEGORY_SYNONYMS.keys ||
+            clean in OdishaPlacesDirectory.vocabularyWords
+        ) {
+            return clean to false
+        }
 
         val maxAllowed = when {
             clean.length <= 5 -> 1
             clean.length <= 10 -> 2
             else -> 3
         }
-        val pool = (PLACE_VOCABULARY + CATEGORY_SYNONYMS.keys + extraCandidates.map { it.lowercase(Locale.US) })
+        val pool = (
+            PLACE_VOCABULARY +
+                CATEGORY_SYNONYMS.keys +
+                OdishaPlacesDirectory.vocabularyWords +
+                extraCandidates.map { it.lowercase(Locale.US) }
+            )
             .filter { it.isNotBlank() && !it.contains(' ') }
             .distinct()
 
@@ -436,20 +446,23 @@ object SmartMapSearchEngine {
 
     private fun contextualSuggestions(hour: Int): List<Triple<String, String, String>> = when (hour) {
         in 5..10 -> listOf(
-            Triple("Cafes open now within 2 km", "cafe", "Morning coffee nearby"),
-            Triple("Parks nearby", "park", "Fresh morning walk & picnic spot")
+            Triple("Cafes in Bhubaneswar open now", "cafe", "Morning coffee in Odisha"),
+            Triple("Nandankanan Zoological Park", "zoo", "Morning nature & zoo outing"),
+            Triple("Dhauli Shanti Stupa", "temple", "Peaceful morning hilltop view")
         )
         in 11..14 -> listOf(
-            Triple("Restaurants open now within 3 km", "restaurant", "Lunch spots near you"),
-            Triple("Fuel station along route", "fuel", "Quick pit stop")
+            Triple("Restaurants in Bhubaneswar open now", "restaurant", "Lunch spots in Odisha"),
+            Triple("Chilika Lake (Barkul)", "lake", "Odisha lake boating & picnic"),
+            Triple("Fuel station along route", "fuel", "Quick Odisha highway pit stop")
         )
         in 15..19 -> listOf(
-            Triple("Lake viewpoint nearby", "viewpoint", "Evening outing spot"),
-            Triple("Cafes open now within 2 km", "cafe", "Afternoon tea & snacks")
+            Triple("Puri Beach", "beach", "Sunset sea beach in Odisha"),
+            Triple("Konark Sun Temple", "temple", "Odisha coastal heritage spot"),
+            Triple("Daringbadi Hill Station", "viewpoint", "Cool Odisha mountain picnic")
         )
         else -> listOf(
-            Triple("Pharmacies open now within 3 km", "pharmacy", "Late-hour essentials"),
-            Triple("Hotels nearby", "hotel", "Rest stops near you")
+            Triple("Pharmacies open now within 3 km", "pharmacy", "Late-hour Odisha essentials"),
+            Triple("Bhubaneswar", "city", "Odisha capital center")
         )
     }
 }

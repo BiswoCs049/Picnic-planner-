@@ -21,9 +21,12 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhonelinkLock
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -38,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +60,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AdminSession
 import com.example.data.model.PicnicFinancialMath
+import com.example.data.remote.TrustedDeviceStatus
+import com.example.ui.components.ThemePickerGrid
+import com.example.ui.theme.AppTheme
+import com.example.ui.theme.HarvestAmber
+import com.example.ui.theme.HarvestAmberContainer
+import com.example.ui.theme.MeadowEmerald
+import com.example.ui.theme.MeadowEmeraldContainer
 import com.example.ui.viewmodel.WorkspaceDataState
 import com.example.util.InviteLinkHelper
 import org.json.JSONArray
@@ -72,8 +83,13 @@ fun SettingsScreen(
     onRequestLogout: () -> Unit,
     isDarkTheme: Boolean = true,
     onToggleDarkTheme: (Boolean) -> Unit = {},
+    selectedTheme: AppTheme = AppTheme.LAVENDER,
+    onSelectTheme: (AppTheme) -> Unit = {},
     isPetalRainEnabled: Boolean = true,
-    onTogglePetalRain: (Boolean) -> Unit = {}
+    onTogglePetalRain: (Boolean) -> Unit = {},
+    trustedDeviceStatus: TrustedDeviceStatus? = null,
+    onTrustThisDevice: () -> Unit = {},
+    onRevokeTrustedDevice: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -132,7 +148,18 @@ fun SettingsScreen(
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Appearance & Visual Comfort", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text("Theme & Visual Comfort", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                    ThemePickerGrid(
+                        selectedTheme = selectedTheme,
+                        onSelectTheme = onSelectTheme
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -149,9 +176,9 @@ fun SettingsScreen(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Column {
-                                Text("Obsidian Violet Dark Mode", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text("${selectedTheme.label} Dark Mode", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                 Text(
-                                    text = if (isDarkTheme) "Deep Obsidian Violet active" else "Silver Lavender light mode active",
+                                    text = if (isDarkTheme) "Deep ${selectedTheme.label} night palette active" else "Bright ${selectedTheme.label} light palette active",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -180,9 +207,9 @@ fun SettingsScreen(
                                 tint = MaterialTheme.colorScheme.secondary
                             )
                             Column {
-                                Text("Subtle Lavender Petal Rain", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text("Ambient ${selectedTheme.label} Petals", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                 Text(
-                                    text = "Ambient low-opacity falling petals across workspace",
+                                    text = "Soft falling petals matched to your active theme",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -193,6 +220,112 @@ fun SettingsScreen(
                             onCheckedChange = onTogglePetalRain,
                             modifier = Modifier.testTag("petal_rain_switch")
                         )
+                    }
+                }
+            }
+        }
+
+        if (canManageWorkspace) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
+                    modifier = Modifier.testTag("trusted_device_card")
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.PhonelinkLock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text("Trusted Device Lock", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(
+                            text = "Only your single registered phone can open Picnic Planner without a password. Any other device or account must enter Admin ID, Password, and Shared Key.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        when (val status = trustedDeviceStatus) {
+                            is TrustedDeviceStatus.ThisDeviceTrusted -> {
+                                Surface(
+                                    color = MeadowEmeraldContainer,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("trusted_device_status_active")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = MeadowEmerald)
+                                        Column {
+                                            Text("This Device Is Trusted", style = MaterialTheme.typography.labelLarge, color = MeadowEmerald, fontWeight = FontWeight.Bold)
+                                            Text(status.record.deviceLabel, style = MaterialTheme.typography.bodySmall, color = MeadowEmerald)
+                                        }
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = onRevokeTrustedDevice,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("revoke_trusted_device_button")
+                                ) {
+                                    Text("Revoke Trusted Device (Require Password Everywhere)")
+                                }
+                            }
+                            is TrustedDeviceStatus.OtherDeviceTrusted -> {
+                                Surface(
+                                    color = HarvestAmberContainer,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("trusted_device_status_other")
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text("Bound to Another Device", style = MaterialTheme.typography.labelLarge, color = HarvestAmber, fontWeight = FontWeight.Bold)
+                                        Text("Currently trusted: ${status.record.deviceLabel}. This device requires ID & password.", style = MaterialTheme.typography.bodySmall, color = HarvestAmber)
+                                    }
+                                }
+                                Button(
+                                    onClick = onTrustThisDevice,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("trust_current_device_button")
+                                ) {
+                                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Transfer Trust to This Device")
+                                }
+                                OutlinedButton(
+                                    onClick = onRevokeTrustedDevice,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("revoke_trusted_device_button")
+                                ) {
+                                    Text("Revoke Trusted Device")
+                                }
+                            }
+                            else -> {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("trusted_device_status_none")
+                                ) {
+                                    Text(
+                                        text = "No trusted device registered yet. All devices currently require Admin ID, Password, and Shared Key.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
+                                Button(
+                                    onClick = onTrustThisDevice,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("trust_current_device_button")
+                                ) {
+                                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Trust This Device (No Password Here)")
+                                }
+                            }
+                        }
                     }
                 }
             }

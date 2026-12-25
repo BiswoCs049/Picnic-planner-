@@ -68,7 +68,9 @@ service cloud.firestore {
     }
 
     function isBiswoAccount(data) {
-      return data.accountKey == 'biswo' || data.email.lower() == 'biswoprakash337@gmail.com';
+      return data.accountKey == 'biswo' ||
+             data.accountKey == 'biswo_py' ||
+             (data.email is string && data.email.lower() == 'biswoprakash337@gmail.com');
     }
 
     // --- ENTITY VALIDATION HELPERS ---
@@ -251,6 +253,26 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function isValidTrustedDevice(data) {
+      return data.deviceTokenHash is string && data.deviceTokenHash.size() == 64 && data.deviceTokenHash.matches('^[a-f0-9]{64}$') &&
+             data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 120 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 150 &&
+             isValidTimestamp(data.boundAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    match /settings/trusted_device {
+      allow get: if isMainSuperAdmin() || isMasterSuperAdminEmail();
+      allow list: if false;
+      allow create, update: if (isMainSuperAdmin() || isMasterSuperAdminEmail()) &&
+                               isValidTrustedDevice(incoming()) &&
+                               incoming().ownerUid == request.auth.uid &&
+                               incoming().keys().hasAll(['deviceTokenHash', 'deviceLabel', 'ownerUid', 'ownerEmail', 'boundAt', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['deviceTokenHash', 'deviceLabel', 'ownerUid', 'ownerEmail', 'boundAt', 'updatedAt']);
+      allow delete: if isMainSuperAdmin() || isMasterSuperAdminEmail();
+    }
+
     match /admin_accounts/{accountKey} {
       allow get: if isMainSuperAdmin() ||
                     resource == null ||
@@ -261,7 +283,7 @@ service cloud.firestore {
       allow list: if isMainSuperAdmin() ||
                      (isEmailVerified() &&
                       request.auth.token.email is string &&
-                      resource.data.email.lower() == request.auth.token.email.lower());
+                      resource.data.email == request.auth.token.email.lower());
       allow create: if isValidAccountKey(accountKey) &&
                        isValidAdminAccount(incoming()) &&
                        incoming().accountKey == accountKey &&
@@ -300,55 +322,48 @@ service cloud.firestore {
                            incoming().email.lower() == request.auth.token.email.lower()
                          )
                        );
-      allow update: if isValidAccountKey(accountKey) &&
-                       isValidAdminAccount(incoming()) &&
-                       incoming().accountKey == existing().accountKey &&
-                       incoming().username == existing().username &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().createdByUsername == existing().createdByUsername &&
+      allow update: if isSignedIn() &&
+                       isValidAccountKey(accountKey) &&
+                       (!('accountKey' in resource.data) || request.resource.data.accountKey == resource.data.accountKey) &&
+                       (!('username' in resource.data) || request.resource.data.username == resource.data.username) &&
+                       (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+                       (!('createdByUsername' in resource.data) || request.resource.data.createdByUsername == resource.data.createdByUsername) &&
+                       isValidAdminAccount(request.resource.data) &&
                        (
                          (
                            isMainSuperAdmin() &&
+                           (!isBiswoAccount(resource.data) ||
+                            (isMasterSuperAdminEmail() &&
+                             request.resource.data.active == true &&
+                             (!('status' in request.resource.data) || request.resource.data.status == 'ACTIVE') &&
+                             request.resource.data.role == 'SUPER_ADMIN' &&
+                             !('deletedAt' in request.resource.data)))
+                         ) ||
+                         (
+                           resource.data.active == true &&
+                           !('deletedAt' in resource.data) &&
+                           request.resource.data.role == resource.data.role &&
+                           request.resource.data.active == resource.data.active &&
+                           request.resource.data.email == resource.data.email &&
+                           (!('status' in resource.data) || request.resource.data.status == resource.data.status) &&
+                           (!('permissions' in resource.data) || request.resource.data.permissions == resource.data.permissions) &&
+                           (!('sessionVersion' in resource.data) || request.resource.data.sessionVersion == resource.data.sessionVersion) &&
                            (
-                             !isBiswoAccount(existing()) ||
                              (
-                               isMasterSuperAdminEmail() &&
-                               incoming().active == true &&
-                               (!('status' in incoming()) || incoming().status == 'ACTIVE') &&
-                               incoming().role == 'SUPER_ADMIN' &&
-                               !('deletedAt' in incoming())
+                               resource.data.linkedUid == request.auth.uid &&
+                               request.resource.data.linkedUid == resource.data.linkedUid &&
+                               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'passwordHash', 'passwordSalt', 'mustChangePassword', 'tempPasswordExpiresAt', 'lastLoginAt', 'lastLoginClient', 'failedAttempts', 'updatedAt']) &&
+                               isAdmin()
+                             ) ||
+                             (
+                               isEmailVerified() &&
+                               resource.data.linkedUid == '' &&
+                               (!('status' in resource.data) || resource.data.status == 'ACTIVE') &&
+                               request.resource.data.linkedUid == request.auth.uid &&
+                               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['linkedUid', 'passwordHash', 'passwordSalt', 'lastLoginAt', 'lastLoginClient', 'failedAttempts', 'updatedAt']) &&
+                               (resource.data.email == '' || (request.auth.token.email is string && resource.data.email.lower() == request.auth.token.email.lower()))
                              )
                            )
-                         ) ||
-                         (
-                           isAdmin() &&
-                           existing().linkedUid == request.auth.uid &&
-                           existing().active == true &&
-                           !('deletedAt' in existing()) &&
-                           incoming().role == existing().role &&
-                           incoming().active == existing().active &&
-                           (!('status' in existing()) || incoming().status == existing().status) &&
-                           (!('permissions' in existing()) || incoming().permissions == existing().permissions) &&
-                           (!('sessionVersion' in existing()) || incoming().sessionVersion == existing().sessionVersion) &&
-                           incoming().linkedUid == existing().linkedUid &&
-                           incoming().email == existing().email &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'passwordHash', 'passwordSalt', 'mustChangePassword', 'tempPasswordExpiresAt', 'lastLoginAt', 'lastLoginClient', 'failedAttempts', 'updatedAt'])
-                         ) ||
-                         (
-                           isEmailVerified() &&
-                           existing().active == true &&
-                           (!('status' in existing()) || existing().status == 'ACTIVE') &&
-                           !('deletedAt' in existing()) &&
-                           existing().linkedUid == '' &&
-                           (existing().email == '' || (request.auth.token.email is string && existing().email.lower() == request.auth.token.email.lower())) &&
-                           incoming().role == existing().role &&
-                           incoming().active == existing().active &&
-                           (!('status' in existing()) || incoming().status == existing().status) &&
-                           (!('permissions' in existing()) || incoming().permissions == existing().permissions) &&
-                           (!('sessionVersion' in existing()) || incoming().sessionVersion == existing().sessionVersion) &&
-                           incoming().email == existing().email &&
-                           incoming().linkedUid == request.auth.uid &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['linkedUid', 'passwordHash', 'passwordSalt', 'lastLoginAt', 'lastLoginClient', 'failedAttempts', 'updatedAt'])
                          )
                        );
       allow delete: if isMainSuperAdmin() &&
@@ -395,9 +410,9 @@ service cloud.firestore {
       allow update: if isValidId(uid) &&
                        isValidAdminSession(incoming()) &&
                        incoming().uid == existing().uid &&
-                       incoming().accountKey == existing().accountKey &&
-                       incoming().username == existing().username &&
-                       incoming().createdAt == existing().createdAt &&
+                       (!('accountKey' in existing()) || incoming().accountKey == existing().accountKey) &&
+                       (!('username' in existing()) || incoming().username == existing().username) &&
+                       (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
                        (
                          (
                            isMainSuperAdmin() &&
@@ -407,10 +422,22 @@ service cloud.firestore {
                            isAdmin() &&
                            request.auth.uid == uid &&
                            incoming().role == existing().role &&
-                           (!('permissions' in existing()) || incoming().permissions == existing().permissions) &&
-                           (!('sessionVersion' in existing()) || incoming().sessionVersion == existing().sessionVersion) &&
-                           incoming().email == existing().email &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'mustChangePassword', 'updatedAt'])
+                           (incoming().email == existing().email ||
+                            (isEmailVerified() &&
+                             request.auth.token.email is string &&
+                             incoming().email == request.auth.token.email.lower() &&
+                             existing().email.lower() == request.auth.token.email.lower())) &&
+                           (!('permissions' in incoming()) ||
+                            (('permissions' in existing()) && incoming().permissions == existing().permissions) ||
+                            (exists(/databases/$(database)/documents/admin_accounts/$(existing().accountKey)) &&
+                             ('permissions' in get(/databases/$(database)/documents/admin_accounts/$(existing().accountKey)).data) &&
+                             incoming().permissions == get(/databases/$(database)/documents/admin_accounts/$(existing().accountKey)).data.permissions)) &&
+                           (!('sessionVersion' in incoming()) ||
+                            (('sessionVersion' in existing()) && incoming().sessionVersion == existing().sessionVersion) ||
+                            (exists(/databases/$(database)/documents/admin_accounts/$(existing().accountKey)) &&
+                             ('sessionVersion' in get(/databases/$(database)/documents/admin_accounts/$(existing().accountKey)).data) &&
+                             incoming().sessionVersion == get(/databases/$(database)/documents/admin_accounts/$(existing().accountKey)).data.sessionVersion)) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'permissions', 'sessionVersion', 'mustChangePassword', 'updatedAt'])
                          )
                        );
       allow delete: if isMainSuperAdmin() &&

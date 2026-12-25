@@ -132,15 +132,23 @@ data class RecentSearch(
 )
 
 sealed class MapError(val userMessage: String) {
-    data object NoInternet : MapError("No internet connection. Showing cached map tiles & saved places.")
+    data object NoInternet : MapError("No internet connection. Showing cached map tiles & Odisha places.")
     data object Timeout : MapError("Map service took too long to respond. Please try again.")
     data object RateLimited : MapError("Too many map requests right now. Wait a moment and retry.")
-    data class NotFound(val query: String) : MapError("No places found for \"$query\". Check spelling or widen the area.")
+    data object OutsideOdisha : MapError("Picnic Planner Map only locates places inside Odisha, India.")
+    data class NotFound(val query: String) : MapError("No Odisha places found for \"$query\". Try another city, lake, beach, or temple.")
     data class ServiceFailure(val detail: String) : MapError(detail.ifBlank { "Map service unavailable. Please try again." })
 }
 
 object NavigationMath {
     private const val EARTH_RADIUS_METERS = 6_371_000.0
+    const val ODISHA_MIN_LAT = 17.78
+    const val ODISHA_MAX_LAT = 22.58
+    const val ODISHA_MIN_LON = 81.37
+    const val ODISHA_MAX_LON = 87.49
+    val ODISHA_CENTER = GeoPoint(20.55, 84.45)
+    const val ODISHA_DEFAULT_ZOOM = 7
+
     private val TOLL_KEYWORDS = listOf(
         "toll",
         "turnpike",
@@ -159,6 +167,15 @@ object NavigationMath {
         "national highway",
         "highway plaza",
         "plaza"
+    )
+
+    fun isPointInOdishaBounds(point: GeoPoint): Boolean =
+        point.lat in ODISHA_MIN_LAT..ODISHA_MAX_LAT &&
+            point.lon in ODISHA_MIN_LON..ODISHA_MAX_LON
+
+    fun clampToOdisha(point: GeoPoint): GeoPoint = GeoPoint(
+        lat = point.lat.coerceIn(ODISHA_MIN_LAT, ODISHA_MAX_LAT),
+        lon = point.lon.coerceIn(ODISHA_MIN_LON, ODISHA_MAX_LON)
     )
 
     fun haversineMeters(a: GeoPoint, b: GeoPoint): Double {
@@ -292,7 +309,7 @@ object NavigationMath {
         paddingPx: Float = 96f,
         tileSize: Double = 256.0
     ): Pair<GeoPoint, Int> {
-        if (points.isEmpty()) return GeoPoint(20.5937, 78.9629) to 5
+        if (points.isEmpty()) return ODISHA_CENTER to ODISHA_DEFAULT_ZOOM
         if (points.size == 1) return points.first() to 13
         val minLat = points.minOf { it.lat }
         val maxLat = points.maxOf { it.lat }
@@ -306,7 +323,7 @@ object NavigationMath {
         val availH = max(120.0, (heightPx - paddingPx * 2).toDouble())
 
         var bestZoom = 12
-        for (z in 16 downTo 2) {
+        for (z in 16 downTo 6) {
             val (x1, y1) = latLonToWorldPixel(maxLat, minLon, z, tileSize)
             val (x2, y2) = latLonToWorldPixel(minLat, maxLon, z, tileSize)
             val spanX = kotlin.math.abs(x2 - x1)
@@ -317,6 +334,29 @@ object NavigationMath {
             }
         }
         return center to bestZoom
+    }
+
+    fun metersPerPixel(lat: Double, zoom: Int, tileSize: Double = 256.0): Double {
+        val clampedLat = lat.coerceIn(-85.0, 85.0)
+        return (cos(Math.toRadians(clampedLat)) * 2.0 * PI * EARTH_RADIUS_METERS) /
+            (tileSize * 2.0.pow(zoom.toDouble()))
+    }
+
+    fun formatScaleBar(lat: Double, zoom: Int, maxBarPx: Float = 150f, tileSize: Double = 256.0): Pair<String, Float> {
+        val mpp = metersPerPixel(lat, zoom, tileSize).coerceAtLeast(0.01)
+        val candidates = doubleArrayOf(
+            50.0, 100.0, 200.0, 500.0,
+            1_000.0, 2_000.0, 5_000.0, 10_000.0,
+            20_000.0, 50_000.0, 100_000.0, 200_000.0
+        )
+        var chosen = candidates.first()
+        for (dist in candidates) {
+            if ((dist / mpp) <= maxBarPx) {
+                chosen = dist
+            }
+        }
+        val px = (chosen / mpp).toFloat().coerceIn(36f, maxBarPx)
+        return formatDistance(chosen) to px
     }
 
     fun clampTileX(x: Int, zoom: Int): Int {

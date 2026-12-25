@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -110,12 +111,15 @@ fun InteractiveRouteMapCard(
     onZoomToPoint: (GeoPoint, Int) -> Unit,
     onRecenter: () -> Unit,
     onToggleSaveMarker: (MapMarker) -> Unit,
-    onRouteToMarker: (MapMarker) -> Unit
+    onRouteToMarker: (MapMarker) -> Unit,
+    onLongPressPoint: (GeoPoint) -> Unit = {}
 ) {
     val tileBitmaps = remember { mutableStateMapOf<String, Bitmap>() }
     val density = LocalDensity.current
     var showLayers by remember { mutableStateOf(false) }
     var selectedMarker by remember { mutableStateOf<MapMarker?>(null) }
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val primaryArgb = primaryColor.toArgb()
 
     val latestCenter by rememberUpdatedState(center)
     val latestZoom by rememberUpdatedState(zoom)
@@ -123,6 +127,7 @@ fun InteractiveRouteMapCard(
     val latestOnZoomIn by rememberUpdatedState(onZoomIn)
     val latestOnZoomOut by rememberUpdatedState(onZoomOut)
     val latestOnZoomToPoint by rememberUpdatedState(onZoomToPoint)
+    val latestOnLongPressPoint by rememberUpdatedState(onLongPressPoint)
 
     val clusters = remember(markers, zoom) {
         NavigationMath.clusterMarkers(markers = markers, zoom = zoom, clusterRadiusPx = 58.0)
@@ -228,46 +233,66 @@ fun InteractiveRouteMapCard(
                         }
                     }
                     .pointerInput(widthPx, heightPx) {
-                        detectTapGestures { tapOffset ->
-                            val curZ = latestZoom
-                            val (cwx, cwy) = NavigationMath.latLonToWorldPixel(
-                                latestCenter.lat,
-                                latestCenter.lon,
-                                curZ,
-                                tileSize
-                            )
-                            val tlX = cwx - widthPx / 2.0
-                            val tlY = cwy - heightPx / 2.0
+                        detectTapGestures(
+                            onLongPress = { pressOffset ->
+                                val curZ = latestZoom
+                                val (cwx, cwy) = NavigationMath.latLonToWorldPixel(
+                                    latestCenter.lat,
+                                    latestCenter.lon,
+                                    curZ,
+                                    tileSize
+                                )
+                                val tlX = cwx - widthPx / 2.0
+                                val tlY = cwy - heightPx / 2.0
+                                val geo = NavigationMath.worldPixelToLatLon(
+                                    tlX + pressOffset.x,
+                                    tlY + pressOffset.y,
+                                    curZ,
+                                    tileSize
+                                )
+                                latestOnLongPressPoint(geo)
+                            },
+                            onTap = { tapOffset ->
+                                val curZ = latestZoom
+                                val (cwx, cwy) = NavigationMath.latLonToWorldPixel(
+                                    latestCenter.lat,
+                                    latestCenter.lon,
+                                    curZ,
+                                    tileSize
+                                )
+                                val tlX = cwx - widthPx / 2.0
+                                val tlY = cwy - heightPx / 2.0
 
-                            val hit = latestClusters.minByOrNull { cluster ->
-                                val (mx, my) = NavigationMath.latLonToWorldPixel(
-                                    cluster.center.lat,
-                                    cluster.center.lon,
-                                    curZ,
-                                    tileSize
-                                )
-                                hypot((mx - tlX).toFloat() - tapOffset.x, (my - tlY).toFloat() - tapOffset.y)
-                            }
-                            if (hit != null) {
-                                val (hx, hy) = NavigationMath.latLonToWorldPixel(
-                                    hit.center.lat,
-                                    hit.center.lon,
-                                    curZ,
-                                    tileSize
-                                )
-                                val dist = hypot((hx - tlX).toFloat() - tapOffset.x, (hy - tlY).toFloat() - tapOffset.y)
-                                if (dist <= 48f) {
-                                    if (hit.isCluster) {
-                                        selectedMarker = null
-                                        latestOnZoomToPoint(hit.center, (curZ + 2).coerceAtMost(17))
-                                    } else {
-                                        selectedMarker = hit.markers.first()
-                                    }
-                                    return@detectTapGestures
+                                val hit = latestClusters.minByOrNull { cluster ->
+                                    val (mx, my) = NavigationMath.latLonToWorldPixel(
+                                        cluster.center.lat,
+                                        cluster.center.lon,
+                                        curZ,
+                                        tileSize
+                                    )
+                                    hypot((mx - tlX).toFloat() - tapOffset.x, (my - tlY).toFloat() - tapOffset.y)
                                 }
+                                if (hit != null) {
+                                    val (hx, hy) = NavigationMath.latLonToWorldPixel(
+                                        hit.center.lat,
+                                        hit.center.lon,
+                                        curZ,
+                                        tileSize
+                                    )
+                                    val dist = hypot((hx - tlX).toFloat() - tapOffset.x, (hy - tlY).toFloat() - tapOffset.y)
+                                    if (dist <= 48f) {
+                                        if (hit.isCluster) {
+                                            selectedMarker = null
+                                            latestOnZoomToPoint(hit.center, (curZ + 2).coerceAtMost(17))
+                                        } else {
+                                            selectedMarker = hit.markers.first()
+                                        }
+                                        return@detectTapGestures
+                                    }
+                                }
+                                selectedMarker = null
                             }
-                            selectedMarker = null
-                        }
+                        )
                     }
             ) {
                 // Offline-safe subtle grid underneath tiles
@@ -321,7 +346,7 @@ fun InteractiveRouteMapCard(
                     val color = when {
                         selected && isOffRoute -> Color(0xFFD97706)
                         selected && route.isFewestTolls -> Color(0xFF15803D)
-                        selected -> Color(0xFF2D6A4F)
+                        selected -> primaryColor
                         route.isFewestTolls -> Color(0xFFD97706).copy(alpha = 0.65f)
                         else -> Color(0xFF64748B).copy(alpha = 0.55f)
                     }
@@ -349,7 +374,7 @@ fun InteractiveRouteMapCard(
                     if (p.x < -60f || p.x > size.width + 60f || p.y < -60f || p.y > size.height + 60f) return@forEach
                     if (cluster.isCluster) {
                         drawCircle(Color.White, radius = 26f, center = p)
-                        drawCircle(Color(0xFF2D6A4F), radius = 22f, center = p)
+                        drawCircle(Color(primaryArgb), radius = 22f, center = p)
                         drawContext.canvas.nativeCanvas.drawText(
                             cluster.markers.size.toString(),
                             p.x,
@@ -441,12 +466,12 @@ fun InteractiveRouteMapCard(
                 }
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shadowElevation = 2.dp) {
                     IconButton(onClick = { showLayers = !showLayers }, modifier = Modifier.testTag("map_layers_button")) {
-                        Icon(Icons.Rounded.Layers, contentDescription = "Map layers", tint = if (showLayers) ForestPrimary else MaterialTheme.colorScheme.onSurface)
+                        Icon(Icons.Rounded.Layers, contentDescription = "Map layers", tint = if (showLayers) primaryColor else MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shadowElevation = 2.dp) {
                     IconButton(onClick = onRecenter, modifier = Modifier.testTag("map_recenter_button")) {
-                        Icon(Icons.Rounded.MyLocation, contentDescription = "Recenter route", tint = ForestPrimary)
+                        Icon(Icons.Rounded.MyLocation, contentDescription = "Recenter Odisha view", tint = primaryColor)
                     }
                 }
             }
@@ -540,10 +565,37 @@ fun InteractiveRouteMapCard(
                                 .heightIn(min = 48.dp)
                                 .testTag("marker_route_button")
                         ) {
-                            Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(16.dp), tint = ForestPrimary)
-                            Text(" Route", color = ForestPrimary, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(16.dp), tint = primaryColor)
+                            Text(" Route", color = primaryColor, fontWeight = FontWeight.SemiBold)
                         }
                     }
+                }
+            }
+
+            // Bottom-left Odisha zoom & metric scale bar
+            val (scaleLabel, scaleWidthPx) = NavigationMath.formatScaleBar(center.lat, zoom)
+            val scaleWidthDp = with(density) { scaleWidthPx.toDp() }
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp)
+                    .testTag("map_scale_badge")
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    Text(
+                        text = "Odisha • ${zoom}x • $scaleLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(width = scaleWidthDp, height = 3.dp)
+                            .background(primaryColor, RoundedCornerShape(2.dp))
+                    )
                 }
             }
 

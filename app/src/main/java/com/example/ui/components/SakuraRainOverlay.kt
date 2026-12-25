@@ -75,11 +75,13 @@ fun SakuraRainOverlay(
         ),
         label = "sakura_rain_progress"
     )
+    val palette = com.example.ui.theme.LocalAppThemePalette.current
     val petalPath = remember { Path() }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
         val density = this.density
+        val palettePetals = palette.petalColors
 
         DefaultSakuraParticles.forEach { p ->
             val travel = (p.yOffset + progress * p.speedMultiplier) % 1f
@@ -92,11 +94,7 @@ fun SakuraRainOverlay(
 
             val rotationDeg = p.initialRotation + progress * p.spinCycles * 360f
             val radiusPx = p.sizeDp * density
-            val baseColor = when (p.tintIndex) {
-                0 -> SakuraPetal
-                1 -> SakuraBlossom
-                else -> Color(0xFFE7DCFF)
-            }
+            val baseColor = palettePetals.getOrElse(p.tintIndex) { SakuraPetal }
             val effectiveAlpha = (p.baseAlpha * alphaMultiplier * 0.65f).coerceIn(0.06f, 0.36f)
             val fillColor = baseColor.copy(alpha = effectiveAlpha)
 

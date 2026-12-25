@@ -511,7 +511,10 @@ fun AdminManagementScreen(
                 item {
                     Card(
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
                         modifier = Modifier.fillMaxWidth().testTag("admin_empty_state")
                     ) {
                         Column(
@@ -580,6 +583,7 @@ fun AdminManagementScreen(
                     Text(
                         text = "Page ${currentPage + 1} of $totalPages (${filteredSortedAdmins.size} accounts)",
                         style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("admin_page_indicator")
                     )
                     OutlinedButton(
@@ -753,7 +757,8 @@ private fun AdminAccountCard(
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.36f)
             } else {
                 MaterialTheme.colorScheme.surface
-            }
+            },
+            contentColor = MaterialTheme.colorScheme.onSurface
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
         modifier = Modifier.fillMaxWidth().testTag("admin_card_$key")
@@ -774,7 +779,12 @@ private fun AdminAccountCard(
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("${effectiveDisplayName}${if (isSelf) " (You)" else ""}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "${effectiveDisplayName}${if (isSelf) " (You)" else ""}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     Text(
                         "@$effectiveUsername" +
                             (if (account.phone.isNotBlank()) " • ${account.phone}" else "") +
@@ -820,7 +830,8 @@ private fun AdminAccountCard(
                     Text(
                         text = "Password: ${PasswordHasher.MASKED_PASSWORD_DISPLAY}",
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = PasswordHasher.PASSWORD_HASHED_LABEL,
@@ -830,7 +841,12 @@ private fun AdminAccountCard(
                 }
                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                     val lastLoginText = account.lastLoginAt?.toDate()?.let { dateTimeFmt.format(it) } ?: "Never"
-                    Text("Last Login: $lastLoginText", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = "Last Login: $lastLoginText",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     if (account.lastLoginClient.isNotBlank()) {
                         Text(account.lastLoginClient, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

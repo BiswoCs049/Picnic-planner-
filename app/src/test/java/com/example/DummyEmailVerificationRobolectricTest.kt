@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -308,7 +309,9 @@ class DummyEmailVerificationRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Only the Main Super User (Biswo) can rotate the shared authentication key or modify workspace settings.").assertIsDisplayed()
+        val superUserMsg = "Only the Main Super User (Biswo) can rotate the shared authentication key or modify workspace settings."
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasText(superUserMsg))
+        composeRule.onNodeWithText(superUserMsg).assertIsDisplayed()
         composeRule.onNodeWithTag("save_settings_button").assertDoesNotExist()
         composeRule.onNodeWithTag("rotate_shared_key_input").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_logout_button"))
@@ -755,7 +758,7 @@ class DummyEmailVerificationRobolectricTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("google_sign_in_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -829,9 +832,9 @@ class DummyEmailVerificationRobolectricTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("auth_invite_banner").assertIsDisplayed()
-        composeRule.onNodeWithText("Meadow Picnic Club", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("@admin.dummy", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("auth_invite_banner").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Meadow Picnic Club", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("@admin.dummy", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test

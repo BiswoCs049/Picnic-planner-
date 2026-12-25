@@ -96,11 +96,11 @@ import com.example.ui.screens.PaymentsScreen
 import com.example.ui.screens.PicnicPlansScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.AppTheme
 import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.ForestPrimary
+import com.example.ui.theme.LocalAppThemePalette
 import com.example.ui.theme.SageSoft
-import com.example.ui.theme.SakuraBlossom
-import com.example.ui.theme.SakuraSoftContainer
 import com.example.ui.viewmodel.PicnicViewModel
 import com.example.ui.viewmodel.UiState
 import com.example.ui.viewmodel.WorkspaceDataState
@@ -152,6 +152,8 @@ fun PicnicWorkspaceScaffold(
     onSessionRevoked: (String) -> Unit = {},
     isDarkTheme: Boolean = true,
     onToggleDarkTheme: (Boolean) -> Unit = {},
+    selectedTheme: AppTheme = AppTheme.LAVENDER,
+    onSelectTheme: (AppTheme) -> Unit = {},
     isPetalRainEnabled: Boolean = true,
     onTogglePetalRain: (Boolean) -> Unit = {}
 ) {
@@ -163,6 +165,8 @@ fun PicnicWorkspaceScaffold(
     val generatedTempPassword by viewModel.generatedTempPassword.collectAsStateWithLifecycle()
     val migrationReport by viewModel.migrationReport.collectAsStateWithLifecycle()
     val revokedSessionReason by viewModel.revokedSessionReason.collectAsStateWithLifecycle()
+    val trustedDeviceStatus by viewModel.trustedDeviceStatus.collectAsStateWithLifecycle()
+    val themePalette = LocalAppThemePalette.current
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -246,11 +250,7 @@ fun PicnicWorkspaceScaffold(
                 ) {
                     Column(
                         modifier = Modifier
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(ForestDeep, Color(0xFF471894), ForestPrimary)
-                                )
-                            )
+                            .background(Brush.linearGradient(themePalette.heroGradient))
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -319,23 +319,9 @@ fun PicnicWorkspaceScaffold(
         }
 
         val mainScaffold: @Composable () -> Unit = {
-            val bgGradient = if (isDarkTheme) {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF0E081C),
-                        Color(0xFF170D32),
-                        Color(0xFF0B0714)
-                    )
-                )
-            } else {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFFF6F3FC),
-                        Color(0xFFEDE6FA),
-                        Color(0xFFF3F1FA)
-                    )
-                )
-            }
+            val bgGradient = Brush.verticalGradient(
+                colors = if (isDarkTheme) themePalette.darkBgGradient else themePalette.lightBgGradient
+            )
 
             Box(
                 modifier = Modifier
@@ -345,7 +331,7 @@ fun PicnicWorkspaceScaffold(
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    ForestPrimary.copy(alpha = if (isDarkTheme) 0.28f else 0.10f),
+                                    themePalette.glowPrimary.copy(alpha = if (isDarkTheme) 0.28f else 0.12f),
                                     Color.Transparent
                                 ),
                                 center = Offset(size.width * 0.86f, size.height * 0.08f),
@@ -355,7 +341,7 @@ fun PicnicWorkspaceScaffold(
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    SakuraBlossom.copy(alpha = if (isDarkTheme) 0.16f else 0.10f),
+                                    themePalette.glowSecondary.copy(alpha = if (isDarkTheme) 0.16f else 0.11f),
                                     Color.Transparent
                                 ),
                                 center = Offset(size.width * 0.10f, size.height * 0.72f),
@@ -425,7 +411,7 @@ fun PicnicWorkspaceScaffold(
                     if (isBusy) {
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth(),
-                            color = ForestPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
 
@@ -589,8 +575,13 @@ fun PicnicWorkspaceScaffold(
                                                 onRequestLogout = { showLogoutDialog = true },
                                                 isDarkTheme = isDarkTheme,
                                                 onToggleDarkTheme = onToggleDarkTheme,
+                                                selectedTheme = selectedTheme,
+                                                onSelectTheme = onSelectTheme,
                                                 isPetalRainEnabled = isPetalRainEnabled,
-                                                onTogglePetalRain = onTogglePetalRain
+                                                onTogglePetalRain = onTogglePetalRain,
+                                                trustedDeviceStatus = trustedDeviceStatus,
+                                                onTrustThisDevice = viewModel::trustCurrentDevice,
+                                                onRevokeTrustedDevice = viewModel::revokeTrustedDevice
                                             )
                                         }
                                     }

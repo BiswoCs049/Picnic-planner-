@@ -90,10 +90,14 @@ import com.example.data.remote.AdminAuthRepository
 import com.example.data.remote.GateAccessResult
 import com.example.util.InviteMode
 import com.example.util.PendingInvitePayload
+import com.example.ui.components.CompactThemeChipRow
 import com.example.ui.components.SakuraRainOverlay
+import com.example.ui.theme.AppTheme
 import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.ForestPrimary
 import com.example.ui.theme.HarvestAmber
+import com.example.ui.theme.HarvestAmberContainer
+import com.example.ui.theme.LocalAppThemePalette
 import com.example.ui.theme.SageSoft
 import com.example.ui.theme.SakuraBlossom
 import com.example.ui.theme.SakuraPetal
@@ -247,12 +251,15 @@ fun signOutFromFirebase(
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
     isDarkTheme: Boolean = true,
+    selectedTheme: AppTheme = AppTheme.LAVENDER,
+    onSelectTheme: (AppTheme) -> Unit = {},
     isPetalRainEnabled: Boolean = true,
     pendingInvite: PendingInvitePayload? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
+    val themePalette = LocalAppThemePalette.current
     var isCheckingAutoSignIn by remember { mutableStateOf(true) }
     var isSigningIn by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -272,25 +279,9 @@ fun AuthScreen(
         )
     }
 
-    val backdropBrush = if (isDarkTheme) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF0B0714),
-                Color(0xFF1A0D38),
-                Color(0xFF110A22),
-                Color(0xFF090512)
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFFF6F3FC),
-                Color(0xFFEDE6FA),
-                Color(0xFFF3F1FA),
-                Color(0xFFE7E0F6)
-            )
-        )
-    }
+    val backdropBrush = Brush.verticalGradient(
+        colors = if (isDarkTheme) themePalette.darkBgGradient else themePalette.lightBgGradient
+    )
 
     Box(
         modifier = Modifier
@@ -299,14 +290,14 @@ fun AuthScreen(
             .drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(ForestPrimary.copy(alpha = 0.34f), Color.Transparent),
+                        colors = listOf(themePalette.glowPrimary.copy(alpha = if (isDarkTheme) 0.34f else 0.14f), Color.Transparent),
                         center = Offset(size.width * 0.82f, size.height * 0.14f),
                         radius = size.width * 0.72f
                     )
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(SakuraBlossom.copy(alpha = 0.22f), Color.Transparent),
+                        colors = listOf(themePalette.glowSecondary.copy(alpha = if (isDarkTheme) 0.22f else 0.12f), Color.Transparent),
                         center = Offset(size.width * 0.16f, size.height * 0.84f),
                         radius = size.width * 0.60f
                     )
@@ -325,8 +316,12 @@ fun AuthScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            CompactThemeChipRow(
+                selectedTheme = selectedTheme,
+                onSelectTheme = onSelectTheme
+            )
             Card(
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -454,8 +449,8 @@ fun AuthScreen(
                                 .testTag("google_sign_in_button"),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ForestPrimary,
-                                contentColor = Color.White
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
                             )
                         ) {
                             if (isSigningIn || isCheckingAutoSignIn) {
@@ -497,17 +492,23 @@ fun AdminAuthGateScreen(
     onAdminUnlocked: (AdminSession) -> Unit,
     onSignOutGoogle: () -> Unit,
     isDarkTheme: Boolean = true,
+    selectedTheme: AppTheme = AppTheme.LAVENDER,
+    onSelectTheme: (AppTheme) -> Unit = {},
     isPetalRainEnabled: Boolean = true,
     initialBannerMessage: String? = null,
     pendingInvite: PendingInvitePayload? = null,
     onConsumeInvite: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
+    val themePalette = LocalAppThemePalette.current
     var status by remember { mutableStateOf<WorkspaceAuthStatus?>(null) }
     var isLoadingStatus by remember { mutableStateOf(true) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(initialBannerMessage) }
     var infoMsg by remember { mutableStateOf<String?>(null) }
+    var isUntrustedDevice by remember { mutableStateOf(false) }
+    var canOfferTrustDevice by remember { mutableStateOf(false) }
+    var trustThisDevice by remember { mutableStateOf(false) }
 
     // Shared / Login fields
     var username by remember(pendingInvite) { mutableStateOf(pendingInvite?.username.orEmpty()) }
@@ -555,14 +556,21 @@ fun AdminAuthGateScreen(
                             showManualLogin = true
                         }
                         is GateAccessResult.SignInRequired -> {
+                            isUntrustedDevice = gate.isUntrustedDevice
+                            canOfferTrustDevice = gate.canOfferTrustDevice
+                            trustThisDevice = gate.canOfferTrustDevice
                             adminAuthRepo.checkWorkspaceStatus()
                                 .onSuccess { ws ->
                                     status = ws
                                     isLoadingStatus = false
                                     showManualLogin = true
                                     infoMsg = gate.infoMessage
-                                    val prefill = gate.suggestedUsername.ifBlank {
-                                        ws.activeAdminSession?.username.orEmpty()
+                                    val prefill = if (gate.isUntrustedDevice) {
+                                        ""
+                                    } else {
+                                        gate.suggestedUsername.ifBlank {
+                                            ws.activeAdminSession?.username.orEmpty()
+                                        }
                                     }
                                     if (username.isBlank() && prefill.isNotBlank()) {
                                         username = prefill
@@ -600,25 +608,9 @@ fun AdminAuthGateScreen(
         refreshStatus()
     }
 
-    val gateBackdrop = if (isDarkTheme) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF0B0714),
-                Color(0xFF1A0D38),
-                Color(0xFF110A22),
-                Color(0xFF090512)
-            )
-        )
-    } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFFF6F3FC),
-                Color(0xFFEDE6FA),
-                Color(0xFFF3F1FA),
-                Color(0xFFE7E0F6)
-            )
-        )
-    }
+    val gateBackdrop = Brush.verticalGradient(
+        colors = if (isDarkTheme) themePalette.darkBgGradient else themePalette.lightBgGradient
+    )
 
     Box(
         modifier = Modifier
@@ -627,14 +619,14 @@ fun AdminAuthGateScreen(
             .drawBehind {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(ForestPrimary.copy(alpha = if (isDarkTheme) 0.34f else 0.14f), Color.Transparent),
+                        colors = listOf(themePalette.glowPrimary.copy(alpha = if (isDarkTheme) 0.34f else 0.14f), Color.Transparent),
                         center = Offset(size.width * 0.82f, size.height * 0.12f),
                         radius = size.width * 0.72f
                     )
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(SakuraPetal.copy(alpha = if (isDarkTheme) 0.18f else 0.16f), Color.Transparent),
+                        colors = listOf(themePalette.glowSecondary.copy(alpha = if (isDarkTheme) 0.18f else 0.14f), Color.Transparent),
                         center = Offset(size.width * 0.14f, size.height * 0.86f),
                         radius = size.width * 0.58f
                     )
@@ -762,7 +754,10 @@ fun AdminAuthGateScreen(
                         enabled = !isSubmitting && tempCurrentPass.isNotBlank() && tempNewPass.isNotBlank() && tempConfirmPass.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().height(50.dp).testTag("force_password_submit"),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestPrimary, contentColor = Color.White)
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
                     ) {
                         Text(if (isSubmitting) "Updating..." else "Save Permanent Password & Continue")
                     }
@@ -847,7 +842,10 @@ fun AdminAuthGateScreen(
                                     onClick = { requestMode = false; errorMsg = null },
                                     modifier = Modifier.weight(1f).height(48.dp).testTag("auth_mode_sign_in"),
                                     shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = ForestPrimary, contentColor = Color.White)
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    )
                                 ) { Text("Sign In") }
                                 OutlinedButton(
                                     onClick = { requestMode = true; errorMsg = null },
@@ -864,7 +862,10 @@ fun AdminAuthGateScreen(
                                     onClick = { requestMode = true; errorMsg = null },
                                     modifier = Modifier.weight(1f).height(48.dp).testTag("auth_mode_request_access"),
                                     shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = ForestPrimary, contentColor = Color.White)
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    )
                                 ) { Text("Request Access") }
                             }
                         }
@@ -905,7 +906,32 @@ fun AdminAuthGateScreen(
                         }
                     }
 
-                    if (infoMsg != null && errorMsg == null) {
+                    CompactThemeChipRow(
+                        selectedTheme = selectedTheme,
+                        onSelectTheme = onSelectTheme
+                    )
+
+                    if (isUntrustedDevice && errorMsg == null) {
+                        Surface(
+                            color = HarvestAmberContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, HarvestAmber.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth().testTag("untrusted_device_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Shield, contentDescription = null, tint = HarvestAmber, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = infoMsg ?: "Untrusted device: Admin ID, Password, and Shared Key are required.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = HarvestAmber
+                                )
+                            }
+                        }
+                    } else if (infoMsg != null && errorMsg == null) {
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
                             shape = RoundedCornerShape(12.dp),
@@ -1078,6 +1104,26 @@ fun AdminAuthGateScreen(
                             .testTag("admin_shared_key_input")
                     )
 
+                    if (isInitialized && !requestMode && canOfferTrustDevice) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("trust_this_device_row"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.Checkbox(
+                                checked = trustThisDevice,
+                                onCheckedChange = { trustThisDevice = it },
+                                modifier = Modifier.testTag("trust_this_device_checkbox")
+                            )
+                            Text(
+                                text = "Trust this device (open without password on this phone only)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
                     Button(
                         onClick = {
                             errorMsg = null
@@ -1102,7 +1148,12 @@ fun AdminAuthGateScreen(
                                     }
                                 } else {
                                     val res = if (isInitialized) {
-                                        adminAuthRepo.verifyAndUnlockAdmin(username, password, sharedKey)
+                                        adminAuthRepo.verifyAndUnlockAdmin(
+                                            username = username,
+                                            password = password,
+                                            sharedAuthKey = sharedKey,
+                                            trustThisDevice = trustThisDevice
+                                        )
                                     } else {
                                         adminAuthRepo.bootstrapSuperAdmin(
                                             workspaceName = workspaceName,
@@ -1136,8 +1187,8 @@ fun AdminAuthGateScreen(
                             .testTag("admin_unlock_button"),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ForestPrimary,
-                            contentColor = Color.White
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         )
                     ) {
                         if (isSubmitting) {

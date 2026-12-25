@@ -60,50 +60,125 @@ object NavigationService {
         query: String,
         nearPoint: GeoPoint? = null,
         radiusMeters: Double? = null,
-        limit: Int = 5
+        limit: Int = 5,
+        category: String? = null
     ): Result<List<PlaceSuggestion>> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.length < 2) {
-            return@withContext Result.failure(IllegalArgumentException("Enter at least 2 characters for location."))
+            return@withContext Result.failure(IllegalArgumentException("Enter at least 2 characters for location in Odisha."))
         }
-        try {
-            val safeLimit = limit.coerceIn(1, 10)
-            val encoded = URLEncoder.encode(clean, StandardCharsets.UTF_8.name())
-            val viewboxParam = if (nearPoint != null) {
-                val radius = radiusMeters ?: 25_000.0
-                val box = NavigationMath.boundingBoxAround(nearPoint, radius)
-                val boundedFlag = if (radiusMeters != null) "&bounded=1" else ""
-                String.format(
-                    Locale.US,
-                    "&viewbox=%.5f,%.5f,%.5f,%.5f%s",
-                    box[0], box[3], box[2], box[1], boundedFlag
-                )
-            } else ""
-            val url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=$safeLimit&q=$encoded$viewboxParam"
-            val body = httpGet(url)
-            var parsed = parseNominatimJson(body)
+        val safeLimit = limit.coerceIn(1, 10)
+        val localHits = OdishaPlacesDirectory.searchLocal(
+            query = clean,
+            category = category,
+            nearPoint = nearPoint,
+            radiusMeters = radiusMeters,
+            limit = safeLimit
+        )
+        var rawRemoteCount = 0
 
-            // Fallback: if bounded search returned nothing, widen search once globally
-            if (parsed.isEmpty() && nearPoint != null && radiusMeters != null) {
-                val widerUrl = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=$safeLimit&q=$encoded"
-                val widerBody = httpGet(widerUrl)
-                parsed = parseNominatimJson(widerBody)
+        try {
+            val odishaViewbox = String.format(
+                Locale.US,
+                "&viewbox=%.5f,%.5f,%.5f,%.5f&bounded=1",
+                NavigationMath.ODISHA_MIN_LON,
+                NavigationMath.ODISHA_MAX_LAT,
+                NavigationMath.ODISHA_MAX_LON,
+                NavigationMath.ODISHA_MIN_LAT
+            )
+            val viewboxParam = if (nearPoint != null && radiusMeters != null) {
+                val box = NavigationMath.boundingBoxAround(nearPoint, radiusMeters)
+                val minLon = kotlin.math.max(box[0], NavigationMath.ODISHA_MIN_LON)
+                val minLat = kotlin.math.max(box[1], NavigationMath.ODISHA_MIN_LAT)
+                val maxLon = kotlin.math.min(box[2], NavigationMath.ODISHA_MAX_LON)
+                val maxLat = kotlin.math.min(box[3], NavigationMath.ODISHA_MAX_LAT)
+                if (minLon < maxLon && minLat < maxLat) {
+                    String.format(
+                        Locale.US,
+                        "&viewbox=%.5f,%.5f,%.5f,%.5f&bounded=1",
+                        minLon, maxLat, maxLon, minLat
+                    )
+                } else {
+                    odishaViewbox
+                }
+            } else {
+                odishaViewbox
             }
 
-            if (parsed.isEmpty()) {
-                Result.failure(IllegalStateException(MapError.NotFound(clean).userMessage))
+            val encoded = URLEncoder.encode(clean, StandardCharsets.UTF_8.name())
+            val baseParams = "format=jsonv2&countrycodes=in&addressdetails=1&limit=$safeLimit"
+            val url = "https://nominatim.openstreetmap.org/search?$baseParams&q=$encoded$viewboxParam"
+            val body = httpGet(url)
+            rawRemoteCount = JSONArray(body).length()
+            var remoteHits = parseNominatimJson(body, odishaOnly = true)
+
+            // If bounded near-point search returned nothing, widen to full Odisha envelope (still strictly Odisha-only)
+            if (remoteHits.isEmpty() && nearPoint != null && radiusMeters != null) {
+                val odishaWideUrl = "https://nominatim.openstreetmap.org/search?$baseParams&q=$encoded$odishaViewbox"
+                val odishaWideBody = httpGet(odishaWideUrl)
+                rawRemoteCount = maxOf(rawRemoteCount, JSONArray(odishaWideBody).length())
+                remoteHits = parseNominatimJson(odishaWideBody, odishaOnly = true)
+            }
+
+            // If still empty and query did not mention Odisha, try appending ", Odisha" within Odisha bounds
+            if (remoteHits.isEmpty() && !clean.contains("odisha", ignoreCase = true) && !clean.contains("orissa", ignoreCase = true)) {
+                val hintedEncoded = URLEncoder.encode("$clean, Odisha", StandardCharsets.UTF_8.name())
+                val hintedUrl = "https://nominatim.openstreetmap.org/search?$baseParams&q=$hintedEncoded$odishaViewbox"
+                val hintedBody = httpGet(hintedUrl)
+                rawRemoteCount = maxOf(rawRemoteCount, JSONArray(hintedBody).length())
+                remoteHits = parseNominatimJson(hintedBody, odishaOnly = true)
+            }
+
+            val merged = mergeOdishaSuggestions(localHits, remoteHits, safeLimit)
+            if (merged.isEmpty()) {
+                val msg = if (rawRemoteCount > 0) {
+                    MapError.OutsideOdisha.userMessage
+                } else {
+                    MapError.NotFound(clean).userMessage
+                }
+                Result.failure(IllegalStateException(msg))
             } else {
-                Result.success(parsed.take(safeLimit))
+                Result.success(merged)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Result.failure(IllegalStateException(classifyError(e, clean).userMessage, e))
+            if (localHits.isNotEmpty()) {
+                Result.success(localHits.take(safeLimit))
+            } else {
+                Result.failure(IllegalStateException(classifyError(e, clean).userMessage, e))
+            }
         }
     }
 
+    private fun mergeOdishaSuggestions(
+        localHits: List<PlaceSuggestion>,
+        remoteHits: List<PlaceSuggestion>,
+        limit: Int
+    ): List<PlaceSuggestion> {
+        val out = mutableListOf<PlaceSuggestion>()
+        fun addUnique(candidate: PlaceSuggestion) {
+            val shortNew = candidate.displayName.substringBefore(",").trim().lowercase(Locale.US)
+            val duplicate = out.any { existing ->
+                val shortOld = existing.displayName.substringBefore(",").trim().lowercase(Locale.US)
+                shortNew == shortOld || NavigationMath.haversineMeters(existing.point, candidate.point) < 350.0
+            }
+            if (!duplicate && OdishaPlacesDirectory.isOdishaLocation(
+                    lat = candidate.point.lat,
+                    lon = candidate.point.lon,
+                    displayName = candidate.displayName
+                )
+            ) {
+                out.add(candidate)
+            }
+        }
+        localHits.forEach(::addUnique)
+        remoteHits.forEach(::addUnique)
+        return out.take(limit)
+    }
+
     /**
-     * Searches for places matching [query] near sampled points along [route] and filters to [corridorMeters].
+     * Searches for places inside Odisha matching [query] near sampled points along [route] and filters to [corridorMeters].
      */
     suspend fun searchAlongRoute(
         query: String,
@@ -132,13 +207,16 @@ object NavigationService {
                 chunk.forEach { place ->
                     val key = "${place.displayName.lowercase(Locale.US).take(40)}_${(place.point.lat * 1000).toInt()}"
                     val distToRoute = NavigationMath.distanceToRouteMeters(place.point, route.geometry)
-                    if (distToRoute <= corridorMeters * 1.35 && seen.add(key)) {
+                    if (NavigationMath.isPointInOdishaBounds(place.point) &&
+                        distToRoute <= corridorMeters * 1.35 &&
+                        seen.add(key)
+                    ) {
                         results.add(place)
                     }
                 }
             }
             if (results.isEmpty()) {
-                Result.failure(IllegalStateException("No \"$clean\" found along this route."))
+                Result.failure(IllegalStateException("No \"$clean\" found in Odisha along this route."))
             } else {
                 val sorted = results.sortedBy { NavigationMath.distanceToRouteMeters(it.point, route.geometry) }
                 Result.success(sorted.take(limit))
@@ -151,14 +229,21 @@ object NavigationService {
     }
 
     suspend fun reverseGeocode(point: GeoPoint): Result<String> = withContext(Dispatchers.IO) {
+        if (!NavigationMath.isPointInOdishaBounds(point)) {
+            return@withContext Result.failure(IllegalStateException(MapError.OutsideOdisha.userMessage))
+        }
         try {
             val lat = String.format(Locale.US, "%.6f", point.lat)
             val lon = String.format(Locale.US, "%.6f", point.lon)
-            val url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=$lat&lon=$lon"
+            val url = "https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&lat=$lat&lon=$lon"
             val body = httpGet(url)
             val obj = JSONObject(body)
             val name = obj.optString("display_name").trim()
-            if (name.isBlank()) Result.success("$lat, $lon") else Result.success(name)
+            val state = obj.optJSONObject("address")?.optString("state").orEmpty()
+            if (!OdishaPlacesDirectory.isOdishaLocation(point.lat, point.lon, state = state, displayName = name)) {
+                return@withContext Result.failure(IllegalStateException(MapError.OutsideOdisha.userMessage))
+            }
+            if (name.isBlank()) Result.success("$lat, $lon (Odisha)") else Result.success(name)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -171,6 +256,9 @@ object NavigationService {
         destination: GeoPoint,
         includeAvoidTollsAttempt: Boolean = true
     ): Result<List<NavigationRoute>> = withContext(Dispatchers.IO) {
+        if (!NavigationMath.isPointInOdishaBounds(origin) || !NavigationMath.isPointInOdishaBounds(destination)) {
+            return@withContext Result.failure(IllegalStateException(MapError.OutsideOdisha.userMessage))
+        }
         try {
             val coords = String.format(
                 Locale.US,
@@ -201,7 +289,7 @@ object NavigationService {
             }
 
             if (collected.isEmpty()) {
-                Result.failure(IllegalStateException("No drivable route found between these points."))
+                Result.failure(IllegalStateException("No drivable route found inside Odisha between these points."))
             } else {
                 Result.success(NavigationMath.rankAndLabelRoutes(collected))
             }
@@ -266,7 +354,10 @@ object NavigationService {
         }
     }
 
-    fun parseNominatimJson(json: String): List<PlaceSuggestion> {
+    fun parseOdishaNominatimJson(json: String): List<PlaceSuggestion> =
+        parseNominatimJson(json, odishaOnly = true)
+
+    fun parseNominatimJson(json: String, odishaOnly: Boolean = false): List<PlaceSuggestion> {
         val arr = JSONArray(json)
         val out = mutableListOf<PlaceSuggestion>()
         for (i in 0 until arr.length()) {
@@ -274,9 +365,14 @@ object NavigationService {
             val name = item.optString("display_name").trim()
             val lat = item.optString("lat").toDoubleOrNull() ?: continue
             val lon = item.optString("lon").toDoubleOrNull() ?: continue
-            if (name.isNotBlank()) {
-                out.add(PlaceSuggestion(displayName = name, point = GeoPoint(lat = lat, lon = lon)))
+            if (name.isBlank()) continue
+            if (odishaOnly) {
+                val state = item.optJSONObject("address")?.optString("state").orEmpty()
+                if (!OdishaPlacesDirectory.isOdishaLocation(lat, lon, state = state, displayName = name)) {
+                    continue
+                }
             }
+            out.add(PlaceSuggestion(displayName = name, point = GeoPoint(lat = lat, lon = lon)))
         }
         return out
     }

@@ -22,8 +22,10 @@ import com.example.data.model.AdminSession
 import com.example.data.model.PicnicFinancialMath
 import com.example.data.model.SharedAuthSettings
 import com.example.data.remote.AdminAccountListBuilder
+import com.example.data.remote.AdminGovernanceMigration
 import com.example.data.security.PasswordHasher
 import com.example.ui.screens.AdminManagementScreen
+import com.example.ui.theme.AppTheme
 import com.example.ui.theme.PicnicPlannerTheme
 import com.example.ui.viewmodel.computeWorkspaceState
 import com.google.firebase.Timestamp
@@ -608,5 +610,96 @@ class AdminSiteCrudUnitTest {
         composeRule.onNodeWithTag("create_admin_button").assertDoesNotExist()
         composeRule.onNodeWithTag("admin_card_other_admin").assertDoesNotExist()
         composeRule.onNodeWithTag("admin_card_biswo").assertDoesNotExist()
+    }
+
+    @Test
+    fun defensiveLegacyMapParsers_recoverNonSuperAdminsWithNumericTimestampsStringPermissionsAndBlankKeys() {
+        val rawLegacyAdminMap: Map<String, Any?> = mapOf(
+            "username" to "legacy_coordinator",
+            "displayName" to "",
+            "email" to "  Legacy.Admin@Example.COM  ",
+            "role" to "ADMIN",
+            "active" to 1,
+            "permissions" to "view_plans, manage_plans, view_payments",
+            "failedAttempts" to "2",
+            "sessionVersion" to 3,
+            "lastLoginAt" to 1765843200000L, // millis Long instead of Firestore Timestamp
+            "createdAt" to 1765000000L       // seconds Long
+        )
+        val parsedAccount = AdminAccountListBuilder.parseAdminAccountFromMap("legacy_doc_id", rawLegacyAdminMap)
+        assertEquals("legacy_doc_id", parsedAccount.accountKey)
+        assertEquals("legacy_coordinator", parsedAccount.username)
+        assertEquals("legacy_coordinator", parsedAccount.displayName)
+        assertEquals("legacy.admin@example.com", parsedAccount.email)
+        assertTrue(parsedAccount.active)
+        assertEquals(2, parsedAccount.failedAttempts)
+        assertEquals(3L, parsedAccount.sessionVersion)
+        assertEquals(listOf("view_plans", "manage_plans", "view_payments"), parsedAccount.permissions)
+        assertNotNull(parsedAccount.lastLoginAt)
+        assertNotNull(parsedAccount.createdAt)
+
+        val rawLegacySessionMap: Map<String, Any?> = mapOf(
+            "username" to "legacy.session",
+            "email" to "Session.User@Example.com",
+            "permissions" to mapOf("view_plans" to true, "manage_expenses" to false, "manage_people" to "true"),
+            "mustChangePassword" to "true",
+            "createdAt" to mapOf("seconds" to 1765000000L, "nanoseconds" to 0)
+        )
+        val parsedSession = AdminAccountListBuilder.parseAdminSessionFromMap("uid_legacy_1", rawLegacySessionMap)
+        assertEquals("uid_legacy_1", parsedSession.uid)
+        assertEquals("legacy_session", parsedSession.accountKey)
+        assertEquals("session.user@example.com", parsedSession.email)
+        assertTrue(parsedSession.mustChangePassword)
+        assertEquals(listOf("view_plans", "manage_people"), parsedSession.permissions)
+        assertNotNull(parsedSession.createdAt)
+
+        // Backfill helper fills missing accountKey, createdByUsername, and normalizes mixed-case email
+        val backfill = AdminGovernanceMigration.computeAdditiveAccountBackfill(
+            docData = mapOf("email" to "  Admin.Mixed@Example.com ", "active" to true),
+            isMasterSuperAdmin = false,
+            docId = "admin_mixed"
+        )
+        assertEquals("admin_mixed", backfill["accountKey"])
+        assertEquals("admin.mixed@example.com", backfill["email"])
+        assertEquals("biswo.py", backfill["createdByUsername"])
+    }
+
+    @Test
+    fun darkTulipTheme_rendersBiswoLastLoginAndOtherAdminsWithReadableHierarchy() {
+        val merged = AdminAccountListBuilder.mergeAccountsAndSessions(
+            accounts = listOf(
+                biswoAccount().copy(
+                    id = "biswo_py",
+                    accountKey = "biswo_py",
+                    lastLoginAt = Timestamp(Date(1765843200000L))
+                ),
+                sampleOtherAdmin("subham", displayName = "Subham Organizer", email = "subham@example.com"),
+                sampleOtherAdmin("anita_wait", displayName = "Anita Pending", status = AdminAccountStatus.PENDING, active = false)
+            ),
+            sessions = emptyList()
+        )
+        composeRule.setContent {
+            PicnicPlannerTheme(appTheme = AppTheme.TULIP, darkTheme = true) {
+                AdminManagementScreen(
+                    data = buildAdminOnlyState(merged),
+                    currentAdmin = biswoSession(),
+                    onCreateAdmin = { _, _, _, _, _ -> },
+                    onToggleActive = { _, _ -> },
+                    onDeleteAdmin = {},
+                    onChangePassword = { _, _ -> }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admin_card_biswo_py"))
+        composeRule.onNodeWithTag("admin_card_biswo_py").assertIsDisplayed()
+        composeRule.onNodeWithText("Last Login: Never").assertDoesNotExist()
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admins_under_biswo_header"))
+        composeRule.onNodeWithText("Admins Under biswo.py (2)").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admin_card_subham"))
+        composeRule.onNodeWithTag("admin_card_subham").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admin_card_anita_wait"))
+        composeRule.onNodeWithTag("admin_card_anita_wait").assertIsDisplayed()
     }
 }

@@ -13,6 +13,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import com.example.data.model.ActivityLog
 import com.example.data.model.AdminAccount
 import com.example.data.model.AdminRole
@@ -634,8 +636,10 @@ class PicnicScreensRobolectricTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("rotate_shared_key_input").performScrollTo().performTextInput("NewSharedKey99")
-        composeRule.onNodeWithTag("save_settings_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("rotate_shared_key_input"))
+        composeRule.onNodeWithTag("rotate_shared_key_input").performTextInput("NewSharedKey99")
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("save_settings_button"))
+        composeRule.onNodeWithTag("save_settings_button").performClick()
         composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_logout_button"))
         composeRule.onNodeWithTag("settings_logout_button").performClick()
         composeRule.waitForIdle()
@@ -646,6 +650,7 @@ class PicnicScreensRobolectricTest {
     }
 
     @Test
+    @Config(sdk = [36], qualifiers = "w412dp-h915dp-mdpi")
     fun `settings screen toggles dark theme and subtle lavender petal rain controls`() {
         val state = sampleWorkspaceState()
         var darkThemeEnabled = true
@@ -669,8 +674,8 @@ class PicnicScreensRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("theme_mode_switch").performClick()
-        composeRule.onNodeWithTag("petal_rain_switch").performClick()
+        composeRule.onNodeWithTag("theme_mode_switch").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("petal_rain_switch").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
         assertEquals(false, darkThemeEnabled)

@@ -1893,4 +1893,122 @@ test("Server-side governance: normal admin gets 403 on admin_accounts list, perm
   }
 });
 
+test("Legacy biswo_py protection, self-request email lookup, and repeat admin login sync work while blocking escalation", async () => {
+  const BISWO_UID = "biswo_legacy_uid";
+  const STAFF_UID = "staff_repeat_uid";
+  const biswoDb = testEnv.authenticatedContext(BISWO_UID, { email: "biswoprakash337@gmail.com", email_verified: true }).firestore();
+  const staffDb = testEnv.authenticatedContext(STAFF_UID, { email: "Repeat.Admin@Example.com", email_verified: true }).firestore();
+  const t0 = pastDate(20000);
+
+  // Seed legacy biswo_py doc and legacy standard admin doc
+  await assertSucceeds(
+    biswoDb.collection("settings").doc("shared_auth").set({
+      workspaceName: "Tara Tareni picnic",
+      currencySymbol: "$",
+      sharedKeyHash: "abcdef1234567890abcdef1234567890",
+      sharedKeySalt: "salt12345678",
+      superAdminUid: BISWO_UID,
+      updatedByUid: BISWO_UID,
+      createdAt: t0,
+      updatedAt: t0,
+    })
+  );
+  await assertSucceeds(
+    biswoDb.collection("admin_accounts").doc("biswo_py").set({
+      accountKey: "biswo_py",
+      username: "biswo.py",
+      displayName: "biswo.py",
+      email: "biswoprakash337@gmail.com",
+      role: "SUPER_ADMIN",
+      passwordHash: "hash1234567890123456789012345678",
+      passwordSalt: "salt12345678",
+      active: true,
+      linkedUid: BISWO_UID,
+      createdByUsername: "biswo.py",
+      createdAt: t0,
+      updatedAt: t0,
+    })
+  );
+
+  // biswo_py cannot be deleted or deactivated even under legacy biswo_py doc key
+  await assertFails(biswoDb.collection("admin_accounts").doc("biswo_py").delete());
+  await assertFails(biswoDb.collection("admin_accounts").doc("biswo_py").update({ active: false, updatedAt: pastDate(1000) }));
+
+  // biswo.py CAN update lastLoginAt cleanly
+  await assertSucceeds(
+    biswoDb.collection("admin_accounts").doc("biswo_py").update({
+      lastLoginAt: pastDate(500),
+      lastLoginClient: "Pixel 9 (Android 15)",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Create normal admin bound to lowercase email and a legacy admins/{uid} without permissions/sessionVersion
+  const t1 = pastDate(10000);
+  await assertSucceeds(
+    biswoDb.collection("admin_accounts").doc("repeat_admin").set({
+      accountKey: "repeat_admin",
+      username: "repeat_admin",
+      displayName: "Repeat Admin",
+      email: "repeat.admin@example.com",
+      role: "ADMIN",
+      passwordHash: "hash1234567890123456789012345678",
+      passwordSalt: "salt12345678",
+      active: true,
+      status: "ACTIVE",
+      permissions: ["view_plans", "manage_plans"],
+      sessionVersion: 2,
+      linkedUid: STAFF_UID,
+      createdByUsername: "biswo.py",
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+  await assertSucceeds(
+    biswoDb.collection("admins").doc(STAFF_UID).set({
+      uid: STAFF_UID,
+      accountKey: "repeat_admin",
+      username: "repeat_admin",
+      displayName: "Repeat Admin",
+      email: "Repeat.Admin@Example.com",
+      role: "ADMIN",
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Self-lookup by lowercase email query succeeds; querying all or another email fails
+  await assertSucceeds(
+    staffDb.collection("admin_accounts").where("email", "==", "repeat.admin@example.com").limit(1).get()
+  );
+  await assertFails(
+    staffDb.collection("admin_accounts").where("email", "==", "biswoprakash337@gmail.com").limit(1).get()
+  );
+
+  // Repeat login syncing permissions & sessionVersion from admin_accounts + lowercase email succeeds
+  await assertSucceeds(
+    staffDb.collection("admins").doc(STAFF_UID).update({
+      displayName: "Repeat Admin",
+      email: "repeat.admin@example.com",
+      permissions: ["view_plans", "manage_plans"],
+      sessionVersion: 2,
+      mustChangePassword: false,
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Escalating permissions beyond admin_accounts or forging role still fails
+  await assertFails(
+    staffDb.collection("admins").doc(STAFF_UID).update({
+      permissions: ["view_plans", "manage_plans", "manage_payments"],
+      updatedAt: pastDate(300),
+    })
+  );
+  await assertFails(
+    staffDb.collection("admins").doc(STAFF_UID).update({
+      role: "SUPER_ADMIN",
+      updatedAt: pastDate(200),
+    })
+  );
+});
 

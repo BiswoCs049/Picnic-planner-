@@ -4,14 +4,15 @@ Android app for managing picnic plans, participants, payments, expenses, receipt
 
 ## Direct APK Download
 
-- **Committed APK (instant access in this repo):** [Download PicnicPlanner.apk](./PicnicPlanner.apk) *(30.3 MB • Updated Dec 25, 2026 — tap **Download raw file** on GitHub)*
+- **Committed APK (instant access in this repo):** [Download PicnicPlanner.apk](./PicnicPlanner.apk) *(30.4 MB • Updated Dec 25, 2026 — tap **Download raw file** on GitHub)*
 - **Latest GitHub Release (direct Android download):** Once you push to `main` or `master`, open **Releases → Latest → `PicnicPlanner.apk`** (the workflow publishes `https://github.com/<owner>/<repo>/releases/latest/download/PicnicPlanner.apk` automatically).
 - **Web Download Portal:** Open `./download.html` after enabling **Settings → Pages → Source: GitHub Actions**.
 
 ## Latest Updates
 
-- **Smart Map & Low-Toll Route:** Inline ghost-typing autocomplete (Tab / Right Arrow / tap), 300 ms debounced suggestions with cancellation, typo tolerance, pre-typing place predictions, natural language parsing, search along route, automatic off-route rerouting, marker clustering, 3 map layers with bounded offline tile caching, and saved places.
-- **Admin Site & CRUD Verification:** Fixed non-super admin visibility and verified admin CRUD operations with unit tests.
+- **Odisha-Only Smart Map & Low-Toll Route:** Scoped search, routing, map clamping, and quick destination chips exclusively to Odisha (Puri, Konark, Chilika, Bhubaneswar, Cuttack, Daringbadi, Similipal, Gopalpur, Hirakud, and more) with ghost-typing autocomplete, 300 ms debounced suggestions, typo tolerance, pre-typing predictions, natural language parsing, search along route, automatic rerouting, marker clustering, and bounded offline caching.
+- **Themes & Hardware Trusted Device Lock:** Choose from Forest, Rose, Lavender, and Tulip themes (with optional subtle petal rain) and enroll a hardware-backed trusted device so your device opens without password re-entry while unknown devices require Admin ID + password.
+- **Admin Governance & White-Box Test Suite:** Full 105-test unit/Robolectric/white-box and 13-test Firestore security rules coverage across security hashing, RBAC, legacy admin recovery, financial invariants, QR/export generation, and Odisha map boundaries.
 
 ## Payment Rules
 

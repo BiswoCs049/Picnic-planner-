@@ -146,4 +146,105 @@ object AdminAccountListBuilder {
                     .thenBy { it.username.lowercase() }
             )
     }
+
+    fun parseTimestamp(raw: Any?): com.google.firebase.Timestamp? = when (raw) {
+        is com.google.firebase.Timestamp -> raw
+        is java.util.Date -> com.google.firebase.Timestamp(raw)
+        is Number -> {
+            val v = raw.toLong()
+            if (v <= 0L) null
+            else if (v > 100_000_000_000L) com.google.firebase.Timestamp(java.util.Date(v))
+            else com.google.firebase.Timestamp(v, 0)
+        }
+        is Map<*, *> -> {
+            val secs = (raw["seconds"] as? Number)?.toLong() ?: (raw["_seconds"] as? Number)?.toLong()
+            val nanos = ((raw["nanoseconds"] as? Number)?.toInt() ?: (raw["_nanoseconds"] as? Number)?.toInt() ?: 0)
+            if (secs != null && secs > 0L) com.google.firebase.Timestamp(secs, nanos) else null
+        }
+        else -> null
+    }
+
+    fun parsePermissions(raw: Any?): List<String>? = when (raw) {
+        is List<*> -> raw.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+        is String -> raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        is Map<*, *> -> raw.entries.mapNotNull { (k, v) ->
+            if (v == true || v?.toString()?.equals("true", ignoreCase = true) == true) k?.toString() else null
+        }
+        else -> null
+    }
+
+    fun parseBoolean(raw: Any?, defaultValue: Boolean): Boolean = when (raw) {
+        is Boolean -> raw
+        is Number -> raw.toInt() != 0
+        is String -> raw.trim().lowercase().let {
+            when (it) {
+                "true", "1", "yes" -> true
+                "false", "0", "no" -> false
+                else -> defaultValue
+            }
+        }
+        else -> defaultValue
+    }
+
+    fun parseLong(raw: Any?, defaultValue: Long): Long = when (raw) {
+        is Number -> raw.toLong()
+        is String -> raw.trim().toLongOrNull() ?: defaultValue
+        else -> defaultValue
+    }
+
+    fun parseAdminAccountFromMap(docId: String, data: Map<String, Any?>): AdminAccount {
+        val accountKey = (data["accountKey"] as? String).orEmpty().ifBlank { docId }
+        val username = (data["username"] as? String).orEmpty().ifBlank { accountKey }
+        val displayName = (data["displayName"] as? String).orEmpty().ifBlank { username }
+        return AdminAccount(
+            id = docId,
+            accountKey = accountKey,
+            username = username,
+            displayName = displayName,
+            phone = (data["phone"] as? String).orEmpty(),
+            email = (data["email"] as? String).orEmpty().trim().lowercase(),
+            role = (data["role"] as? String).orEmpty().ifBlank { AdminRole.ADMIN.name },
+            passwordHash = (data["passwordHash"] as? String).orEmpty(),
+            passwordSalt = (data["passwordSalt"] as? String).orEmpty(),
+            active = parseBoolean(data["active"], true),
+            status = (data["status"] as? String).orEmpty(),
+            permissions = parsePermissions(data["permissions"]),
+            mustChangePassword = parseBoolean(data["mustChangePassword"], false),
+            tempPasswordExpiresAt = parseTimestamp(data["tempPasswordExpiresAt"]),
+            failedAttempts = parseLong(data["failedAttempts"], 0L).toInt(),
+            lockedUntil = parseTimestamp(data["lockedUntil"]),
+            lastLoginAt = parseTimestamp(data["lastLoginAt"]),
+            lastLoginClient = (data["lastLoginClient"] as? String).orEmpty(),
+            sessionVersion = parseLong(data["sessionVersion"], 1L).coerceAtLeast(1L),
+            deletedAt = parseTimestamp(data["deletedAt"]),
+            deletedBy = (data["deletedBy"] as? String).orEmpty(),
+            linkedUid = (data["linkedUid"] as? String).orEmpty(),
+            createdByUsername = (data["createdByUsername"] as? String).orEmpty(),
+            createdAt = parseTimestamp(data["createdAt"]),
+            updatedAt = parseTimestamp(data["updatedAt"])
+        )
+    }
+
+    fun parseAdminSessionFromMap(docId: String, data: Map<String, Any?>): AdminSession {
+        val uid = (data["uid"] as? String).orEmpty().ifBlank { docId }
+        val username = (data["username"] as? String).orEmpty()
+        val accountKey = (data["accountKey"] as? String).orEmpty().ifBlank {
+            PicnicFinancialMath.normalizeAccountKey(username)
+        }
+        val displayName = (data["displayName"] as? String).orEmpty().ifBlank { username }
+        return AdminSession(
+            id = docId,
+            uid = uid,
+            accountKey = accountKey,
+            username = username,
+            displayName = displayName,
+            email = (data["email"] as? String).orEmpty().trim().lowercase(),
+            role = (data["role"] as? String).orEmpty().ifBlank { AdminRole.ADMIN.name },
+            permissions = parsePermissions(data["permissions"]),
+            sessionVersion = parseLong(data["sessionVersion"], 1L).coerceAtLeast(1L),
+            mustChangePassword = parseBoolean(data["mustChangePassword"], false),
+            createdAt = parseTimestamp(data["createdAt"]),
+            updatedAt = parseTimestamp(data["updatedAt"])
+        )
+    }
 }

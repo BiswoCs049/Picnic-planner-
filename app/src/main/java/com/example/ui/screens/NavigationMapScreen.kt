@@ -84,6 +84,7 @@ import com.example.data.map.MapTileDiskCache
 import com.example.data.map.NavigationMath
 import com.example.data.map.NavigationRoute
 import com.example.data.map.NavigationService
+import com.example.data.map.OdishaPlacesDirectory
 import com.example.data.map.PlaceSuggestion
 import com.example.data.map.RoutePreference
 import com.example.data.map.SmartMapSearchEngine
@@ -149,9 +150,9 @@ fun NavigationMapScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showAllSteps by remember { mutableStateOf(false) }
 
-    // Map viewport state
-    var mapCenter by remember { mutableStateOf(GeoPoint(20.5937, 78.9629)) }
-    var mapZoom by remember { mutableIntStateOf(5) }
+    // Map viewport state (centered strictly on Odisha)
+    var mapCenter by remember { mutableStateOf(NavigationMath.ODISHA_CENTER) }
+    var mapZoom by remember { mutableIntStateOf(NavigationMath.ODISHA_DEFAULT_ZOOM) }
     var lastViewportSize by remember { mutableStateOf(800f to 680f) }
 
     val selectedRoute = remember(routes, selectedRouteId, preference) {
@@ -228,7 +229,7 @@ fun NavigationMapScreen(
                 val resolvedStart = startOverride ?: run {
                     val fixed = SmartMapSearchEngine.correctQuery(startText).first
                     NavigationService.geocodePlace(fixed).getOrElse {
-                        errorMessage = it.message ?: "Could not find starting location."
+                        errorMessage = it.message ?: "Could not find starting location in Odisha."
                         return@launch
                     }.first().also {
                         originQuery = it.displayName.substringBefore(",").ifBlank { startText }
@@ -238,11 +239,18 @@ fun NavigationMapScreen(
                 val resolvedDest = destOverride ?: run {
                     val fixed = SmartMapSearchEngine.correctQuery(destText).first
                     NavigationService.geocodePlace(fixed).getOrElse {
-                        errorMessage = it.message ?: "Could not find destination."
+                        errorMessage = it.message ?: "Could not find destination in Odisha."
                         return@launch
                     }.first().also {
                         destinationQuery = it.displayName.substringBefore(",").ifBlank { destText }
                     }.point
+                }
+
+                if (!NavigationMath.isPointInOdishaBounds(resolvedStart) ||
+                    !NavigationMath.isPointInOdishaBounds(resolvedDest)
+                ) {
+                    errorMessage = MapError.OutsideOdisha.userMessage
+                    return@launch
                 }
 
                 originPoint = resolvedStart
@@ -258,7 +266,7 @@ fun NavigationMapScreen(
                     destination = resolvedDest,
                     includeAvoidTollsAttempt = true
                 ).getOrElse {
-                    errorMessage = it.message ?: "Unable to fetch driving routes."
+                    errorMessage = it.message ?: "Unable to fetch Odisha driving routes."
                     return@launch
                 }
 
@@ -297,15 +305,23 @@ fun NavigationMapScreen(
                 )
                 isOnline = NavigationService.isOnline(context)
                 if (!isOnline) {
-                    // Graceful offline search over saved places & recent searches
-                    val localHits = savedPlaces
+                    // Graceful offline search over saved places + curated Odisha places directory
+                    val savedHits = savedPlaces
+                        .filter { NavigationMath.isPointInOdishaBounds(it.point) }
                         .map { it to SmartMapSearchEngine.fuzzyMatchScore(parsed.correctedQuery, "${it.name} ${it.address}") }
                         .filter { it.second >= 0.45 }
                         .sortedByDescending { it.second }
-                        .take(5)
                         .map { (p, _) -> PlaceSuggestion(p.name, p.point) }
-                    suggestions = localHits
-                    errorMessage = if (localHits.isEmpty()) MapError.NoInternet.userMessage else null
+                    val directoryHits = OdishaPlacesDirectory.searchLocal(
+                        query = parsed.correctedQuery,
+                        category = parsed.category,
+                        nearPoint = userGpsPoint ?: mapCenter,
+                        radiusMeters = parsed.radiusMeters,
+                        limit = 5
+                    )
+                    val combinedOffline = (savedHits + directoryHits).distinctBy { it.displayName.substringBefore(",").trim().lowercase() }.take(5)
+                    suggestions = combinedOffline
+                    errorMessage = if (combinedOffline.isEmpty()) MapError.NoInternet.userMessage else null
                     return@launch
                 }
 
@@ -321,7 +337,8 @@ fun NavigationMapScreen(
                         query = parsed.correctedQuery,
                         nearPoint = userGpsPoint ?: mapCenter,
                         radiusMeters = parsed.radiusMeters,
-                        limit = 5
+                        limit = 5,
+                        category = parsed.category
                     )
                 }
 
@@ -365,16 +382,21 @@ fun NavigationMapScreen(
     }
 
     fun applySelectedPlace(name: String, point: GeoPoint, address: String = "", category: String = "") {
+        if (!NavigationMath.isPointInOdishaBounds(point)) {
+            errorMessage = MapError.OutsideOdisha.userMessage
+            return
+        }
         val short = name.substringBefore(",").trim().ifBlank { name }
         destinationQuery = short
         destinationPoint = point
         smartQuery = short
         suggestions = emptyList()
+        errorMessage = null
         searchMarkers = listOf(
             MapMarker(
                 id = "search_selected",
                 title = short,
-                subtitle = address.ifBlank { name },
+                subtitle = address.ifBlank { "$short, Odisha" },
                 point = point,
                 kind = MapMarkerKind.SEARCH_RESULT,
                 category = category
@@ -382,7 +404,7 @@ fun NavigationMapScreen(
         )
         recentSearches = mapStore.recordRecentSearch(short, short, point, category)
         mapCenter = point
-        mapZoom = 14
+        mapZoom = 13
         if (originPoint != null || originQuery.trim().length >= 2) {
             runRouteSearch(startOverride = originPoint, destOverride = point, startText = originQuery, destText = short)
         }
@@ -392,13 +414,18 @@ fun NavigationMapScreen(
         val last = getLastKnownLocation(context)
         if (last != null) {
             val pt = GeoPoint(last.latitude, last.longitude)
+            if (!NavigationMath.isPointInOdishaBounds(pt)) {
+                errorMessage = "Your GPS (${String.format(java.util.Locale.US, "%.2f, %.2f", pt.lat, pt.lon)}) is outside Odisha. Pick an Odisha starting location or quick spot below."
+                return
+            }
             userGpsPoint = pt
             originPoint = pt
-            originQuery = "My GPS Location"
+            originQuery = "My GPS Location (Odisha)"
+            errorMessage = null
             if (NavigationService.isOnline(context)) {
                 scope.launch {
                     NavigationService.reverseGeocode(pt).onSuccess { label ->
-                        originQuery = label.substringBefore(",").ifBlank { "My GPS Location" }
+                        originQuery = label.substringBefore(",").ifBlank { "My GPS Location (Odisha)" }
                     }
                 }
             }
@@ -408,9 +435,9 @@ fun NavigationMapScreen(
                 mapCenter = pt
                 mapZoom = 13
             }
-            onFeedback("GPS location captured.")
+            onFeedback("Odisha GPS location captured.")
         } else {
-            errorMessage = "No recent GPS fix found. Turn on location services or type your starting point."
+            errorMessage = "No recent GPS fix found. Turn on location services or pick an Odisha starting point."
         }
     }
 
@@ -550,19 +577,20 @@ fun NavigationMapScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Smart Map & Low-Toll Route",
+                                text = "Odisha Smart Map & Routes",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Ghost autocomplete, typo tolerance, layers & live reroute",
+                                text = "Odisha-only places • Ghost autocomplete, offline directory & low-toll routes",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Surface(
                             color = MeadowEmeraldContainer,
-                            shape = RoundedCornerShape(999.dp)
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier.testTag("odisha_only_badge")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -570,8 +598,32 @@ fun NavigationMapScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(Icons.Rounded.Route, contentDescription = null, tint = MeadowEmerald, modifier = Modifier.size(14.dp))
-                                Text("OSM + OSRM", style = MaterialTheme.typography.labelSmall, color = MeadowEmerald, fontWeight = FontWeight.SemiBold)
+                                Text("Odisha Only", style = MaterialTheme.typography.labelSmall, color = MeadowEmerald, fontWeight = FontWeight.SemiBold)
                             }
+                        }
+                    }
+
+                    // Quick 1-tap Odisha picnic & landmark chips
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.testTag("odisha_quick_spots_row")
+                    ) {
+                        items(OdishaPlacesDirectory.featuredQuickSpots, key = { it.id }) { spot ->
+                            FilterChip(
+                                selected = destinationQuery.equals(spot.name, ignoreCase = true),
+                                onClick = {
+                                    applySelectedPlace(
+                                        name = spot.name,
+                                        point = spot.point,
+                                        address = spot.formattedDisplayName,
+                                        category = spot.category
+                                    )
+                                },
+                                label = { Text(spot.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("odisha_spot_chip_${spot.id}")
+                            )
                         }
                     }
 
@@ -618,7 +670,7 @@ fun NavigationMapScreen(
             }
         }
 
-        // 2. Interactive Multi-Layer Map Canvas with Clustering
+        // 2. Interactive Multi-Layer Odisha Map Canvas with Clustering & Long-Press Drop Pin
         item {
             InteractiveRouteMapCard(
                 center = mapCenter,
@@ -638,13 +690,18 @@ fun NavigationMapScreen(
                 onViewportSize = { w, h -> lastViewportSize = w to h },
                 onPanBy = { dx, dy ->
                     val (cx, cy) = NavigationMath.latLonToWorldPixel(mapCenter.lat, mapCenter.lon, mapZoom)
-                    mapCenter = NavigationMath.worldPixelToLatLon(cx - dx, cy - dy, mapZoom)
+                    val nextCenter = NavigationMath.worldPixelToLatLon(cx - dx, cy - dy, mapZoom)
+                    mapCenter = NavigationMath.clampToOdisha(nextCenter)
                 },
                 onZoomIn = { mapZoom = (mapZoom + 1).coerceAtMost(activeLayer.maxZoom) },
-                onZoomOut = { mapZoom = (mapZoom - 1).coerceAtLeast(3) },
+                onZoomOut = { mapZoom = (mapZoom - 1).coerceAtLeast(6) },
                 onZoomToPoint = { pt, targetZoom ->
-                    mapCenter = pt
-                    mapZoom = targetZoom.coerceAtMost(activeLayer.maxZoom)
+                    if (NavigationMath.isPointInOdishaBounds(pt)) {
+                        mapCenter = pt
+                        mapZoom = targetZoom.coerceIn(6, activeLayer.maxZoom)
+                    } else {
+                        errorMessage = MapError.OutsideOdisha.userMessage
+                    }
                 },
                 onRecenter = { fitToActiveGeometry(routes, originPoint, destinationPoint) },
                 onToggleSaveMarker = { marker ->
@@ -657,7 +714,37 @@ fun NavigationMapScreen(
                     if (originPoint != null || originQuery.trim().length >= 2) {
                         runRouteSearch(originPoint, marker.point, originQuery, marker.title)
                     } else {
-                        onFeedback("Enter a starting point or tap GPS to get directions to ${marker.title}.")
+                        onFeedback("Enter a starting point in Odisha or tap GPS to route to ${marker.title}.")
+                    }
+                },
+                onLongPressPoint = { pt ->
+                    if (!NavigationMath.isPointInOdishaBounds(pt)) {
+                        errorMessage = MapError.OutsideOdisha.userMessage
+                    } else {
+                        errorMessage = null
+                        val coordsLabel = String.format(java.util.Locale.US, "%.4f, %.4f", pt.lat, pt.lon)
+                        val pinMarker = MapMarker(
+                            id = "dropped_pin",
+                            title = "Odisha Pin ($coordsLabel)",
+                            subtitle = "Dropped location in Odisha",
+                            point = pt,
+                            kind = MapMarkerKind.SEARCH_RESULT
+                        )
+                        searchMarkers = listOf(pinMarker)
+                        mapCenter = pt
+                        if (NavigationService.isOnline(context)) {
+                            scope.launch {
+                                NavigationService.reverseGeocode(pt).onSuccess { resolved ->
+                                    val short = resolved.substringBefore(",").trim().ifBlank { pinMarker.title }
+                                    searchMarkers = listOf(
+                                        pinMarker.copy(title = short, subtitle = resolved)
+                                    )
+                                }.onFailure { err ->
+                                    errorMessage = err.message
+                                }
+                            }
+                        }
+                        onFeedback("Dropped pin in Odisha ($coordsLabel)")
                     }
                 }
             )
@@ -995,7 +1082,8 @@ private fun RouteOptionCard(
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) MeadowEmeraldContainer.copy(alpha = 0.48f) else MaterialTheme.colorScheme.surface
+            containerColor = if (isSelected) MeadowEmeraldContainer.copy(alpha = 0.48f) else MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
         ),
         border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
         modifier = Modifier

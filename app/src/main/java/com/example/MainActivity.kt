@@ -27,6 +27,7 @@ import com.example.ui.PicnicWorkspaceScaffold
 import com.example.ui.auth.AdminAuthGateScreen
 import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutFromFirebase
+import com.example.ui.theme.AppTheme
 import com.example.ui.theme.PicnicPlannerTheme
 import com.example.ui.viewmodel.PicnicViewModel
 import com.example.util.InviteLinkHelper
@@ -38,6 +39,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 
 private const val UI_PREFS_NAME = "picnic_ui_prefs"
 private const val KEY_DARK_THEME = "dark_theme_enabled"
+private const val KEY_APP_THEME = "selected_app_theme"
 private const val KEY_PETAL_RAIN = "petal_rain_enabled"
 
 class MainActivity : ComponentActivity() {
@@ -50,15 +52,23 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
         setContent {
             var isDarkTheme by remember { mutableStateOf(prefs.getBoolean(KEY_DARK_THEME, true)) }
+            var selectedTheme by remember {
+                mutableStateOf(AppTheme.fromId(prefs.getString(KEY_APP_THEME, AppTheme.LAVENDER.id)))
+            }
             var isPetalRainEnabled by remember { mutableStateOf(prefs.getBoolean(KEY_PETAL_RAIN, true)) }
             val pendingInvite by pendingInviteState
 
-            PicnicPlannerTheme(darkTheme = isDarkTheme) {
+            PicnicPlannerTheme(darkTheme = isDarkTheme, appTheme = selectedTheme) {
                 AppContent(
                     isDarkTheme = isDarkTheme,
                     onToggleDarkTheme = { enabled ->
                         isDarkTheme = enabled
                         prefs.edit().putBoolean(KEY_DARK_THEME, enabled).apply()
+                    },
+                    selectedTheme = selectedTheme,
+                    onSelectTheme = { theme ->
+                        selectedTheme = theme
+                        prefs.edit().putString(KEY_APP_THEME, theme.id).apply()
                     },
                     isPetalRainEnabled = isPetalRainEnabled,
                     onTogglePetalRain = { enabled ->
@@ -85,6 +95,8 @@ class MainActivity : ComponentActivity() {
 fun AppContent(
     isDarkTheme: Boolean = true,
     onToggleDarkTheme: (Boolean) -> Unit = {},
+    selectedTheme: AppTheme = AppTheme.LAVENDER,
+    onSelectTheme: (AppTheme) -> Unit = {},
     isPetalRainEnabled: Boolean = true,
     onTogglePetalRain: (Boolean) -> Unit = {},
     pendingInvite: PendingInvitePayload? = null,
@@ -115,6 +127,8 @@ fun AppContent(
         AuthScreen(
             onAuthSuccess = { currentUser = Firebase.auth.currentUser },
             isDarkTheme = isDarkTheme,
+            selectedTheme = selectedTheme,
+            onSelectTheme = onSelectTheme,
             isPetalRainEnabled = isPetalRainEnabled,
             pendingInvite = pendingInvite
         )
@@ -144,6 +158,8 @@ fun AppContent(
                         )
                     },
                     isDarkTheme = isDarkTheme,
+                    selectedTheme = selectedTheme,
+                    onSelectTheme = onSelectTheme,
                     isPetalRainEnabled = isPetalRainEnabled,
                     initialBannerMessage = revokedReason,
                     pendingInvite = pendingInvite,
@@ -190,6 +206,8 @@ fun AppContent(
                         },
                         isDarkTheme = isDarkTheme,
                         onToggleDarkTheme = onToggleDarkTheme,
+                        selectedTheme = selectedTheme,
+                        onSelectTheme = onSelectTheme,
                         isPetalRainEnabled = isPetalRainEnabled,
                         onTogglePetalRain = onTogglePetalRain
                     )

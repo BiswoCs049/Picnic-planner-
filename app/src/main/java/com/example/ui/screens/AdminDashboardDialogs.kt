@@ -112,6 +112,10 @@ fun CreateAdminDialog(
                     value = username,
                     onValueChange = { username = it },
                     label = { Text("Username (3+ chars) *") },
+                    isError = username.isNotEmpty() && username.trim().length < 3,
+                    supportingText = if (username.isNotEmpty() && username.trim().length < 3) {
+                        { Text("Username must be at least 3 characters") }
+                    } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("new_admin_username")
                 )
@@ -130,11 +134,17 @@ fun CreateAdminDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("new_admin_phone")
                 )
+                val emailTrim = email.trim()
+                val isEmailMalformed = emailTrim.isNotEmpty() && (!emailTrim.contains("@") || !emailTrim.substringAfter("@").contains("."))
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
                     label = { Text("Google Email (optional lock)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    isError = isEmailMalformed,
+                    supportingText = if (isEmailMalformed) {
+                        { Text("Enter a valid Google email or leave blank") }
+                    } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("new_admin_email")
                 )
@@ -143,6 +153,10 @@ fun CreateAdminDialog(
                     onValueChange = { password = it },
                     label = { Text("Initial Password (6+ chars) *") },
                     visualTransformation = PasswordVisualTransformation(),
+                    isError = password.isNotEmpty() && password.length < 6,
+                    supportingText = if (password.isNotEmpty() && password.length < 6) {
+                        { Text("Password must be at least 6 characters") }
+                    } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("new_admin_password")
                 )
@@ -642,23 +656,31 @@ fun ChangePasswordDialog(
                     label = { Text("Current Password") },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("change_password_current")
                 )
                 OutlinedTextField(
                     value = newPass,
                     onValueChange = { newPass = it },
                     label = { Text("New Password (6+ chars)") },
                     visualTransformation = PasswordVisualTransformation(),
+                    isError = newPass.isNotEmpty() && newPass.length < 6,
+                    supportingText = if (newPass.isNotEmpty() && newPass.length < 6) {
+                        { Text("Minimum 6 characters required") }
+                    } else null,
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("change_password_new")
                 )
                 OutlinedTextField(
                     value = confirmPass,
                     onValueChange = { confirmPass = it },
                     label = { Text("Confirm New Password") },
                     visualTransformation = PasswordVisualTransformation(),
+                    isError = confirmPass.isNotEmpty() && confirmPass != newPass,
+                    supportingText = if (confirmPass.isNotEmpty() && confirmPass != newPass) {
+                        { Text("Passwords do not match") }
+                    } else null,
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("change_password_confirm")
                 )
             }
         },

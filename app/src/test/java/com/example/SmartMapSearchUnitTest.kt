@@ -243,4 +243,34 @@ class SmartMapSearchUnitTest {
         composeRule.onNodeWithTag("autocomplete_item_5").assertDoesNotExist()
         composeRule.onNodeWithText("Home Lake").assertIsDisplayed()
     }
+
+    @Test
+    fun odishaPlacesDirectory_locatesOdishaDestinationsAndRejectsOutOfState() {
+        // Typo tolerance against Odisha place vocabulary
+        val (bbsr, bbsrChanged) = SmartMapSearchEngine.correctQuery("bhubneswar")
+        assertTrue(bbsrChanged)
+        assertEquals("bhubaneswar", bbsr)
+
+        val (chilika, chilikaChanged) = SmartMapSearchEngine.correctQuery("chilka")
+        assertFalse(chilikaChanged) // already in Odisha vocabulary / keyword
+        assertEquals("chilka", chilika)
+
+        // Local search finds Odisha lakes, beaches, temples, and cities immediately
+        val puriHits = com.example.data.map.OdishaPlacesDirectory.searchLocal("Puri")
+        assertTrue(puriHits.any { it.displayName.contains("Puri Beach") })
+        assertTrue(puriHits.all { it.displayName.contains("Odisha") })
+
+        val lakeHits = com.example.data.map.OdishaPlacesDirectory.searchLocal("chilika")
+        assertTrue(lakeHits.any { it.displayName.contains("Chilika") })
+
+        // Out-of-state searches return empty locally and are rejected by isOdishaLocation
+        assertTrue(com.example.data.map.OdishaPlacesDirectory.searchLocal("Mumbai").isEmpty())
+        assertTrue(com.example.data.map.OdishaPlacesDirectory.searchLocal("Kolkata").isEmpty())
+
+        assertTrue(com.example.data.map.OdishaPlacesDirectory.isOdishaLocation(20.2961, 85.8245, "Odisha", "Bhubaneswar, Odisha"))
+        assertFalse(com.example.data.map.OdishaPlacesDirectory.isOdishaLocation(22.3460, 87.2320, "West Bengal", "Kharagpur, West Bengal"))
+        assertFalse(com.example.data.map.OdishaPlacesDirectory.isOdishaLocation(22.3460, 87.2320, null, "Kharagpur, West Bengal"))
+        assertFalse(com.example.data.map.OdishaPlacesDirectory.isOdishaLocation(28.6139, 77.2090, "Delhi", "New Delhi, Delhi"))
+    }
 }
+

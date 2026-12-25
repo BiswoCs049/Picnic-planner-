@@ -39,12 +39,23 @@ Admin Governance Migration Rollback Guide (Non-Destructive):
 
     fun computeAdditiveAccountBackfill(
         docData: Map<String, Any?>,
-        isMasterSuperAdmin: Boolean
+        isMasterSuperAdmin: Boolean,
+        docId: String = ""
     ): Map<String, Any> {
         val updates = mutableMapOf<String, Any>()
         val isActive = (docData["active"] as? Boolean) ?: true
         val isSoftDeleted = docData["deletedAt"] != null
 
+        if ((!docData.containsKey("accountKey") || (docData["accountKey"] as? String).isNullOrBlank()) && docId.isNotBlank()) {
+            updates["accountKey"] = docId
+        }
+        val rawEmail = docData["email"] as? String
+        if (!rawEmail.isNullOrBlank() && rawEmail != rawEmail.trim().lowercase()) {
+            updates["email"] = rawEmail.trim().lowercase()
+        }
+        if (!docData.containsKey("createdByUsername") || (docData["createdByUsername"] as? String).isNullOrBlank()) {
+            updates["createdByUsername"] = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME
+        }
         if (!docData.containsKey("phone") || docData["phone"] == null) {
             updates["phone"] = ""
         }
@@ -150,7 +161,7 @@ Admin Governance Migration Rollback Guide (Non-Destructive):
                 val username = (data["username"] as? String).orEmpty()
                 val key = (data["accountKey"] as? String).orEmpty().ifBlank { doc.id }
                 val isMaster = PicnicFinancialMath.isMasterSuperAdmin(email, username, key)
-                val patch = computeAdditiveAccountBackfill(data, isMaster)
+                val patch = computeAdditiveAccountBackfill(data, isMaster, doc.id)
                 if (patch.isNotEmpty()) {
                     val fullPatch = patch.toMutableMap()
                     fullPatch["updatedAt"] = FieldValue.serverTimestamp()

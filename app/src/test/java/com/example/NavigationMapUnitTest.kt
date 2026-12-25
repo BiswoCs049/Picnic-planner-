@@ -209,4 +209,47 @@ class NavigationMapUnitTest {
         assertFalse(urlStd.contains("avoid=tolls"))
         assertTrue(urlStd.contains("Emerald+Lake"))
     }
+
+    @Test
+    fun `odisha bounds clamping scaleBar and Odisha-only Nominatim filter enforce state boundary`() {
+        val bbsr = GeoPoint(20.2961, 85.8245)
+        val puri = GeoPoint(19.7983, 85.8249)
+        val kolkata = GeoPoint(22.5726, 88.3639)
+        val mountainView = GeoPoint(37.4220, -122.0841)
+
+        assertTrue(NavigationMath.isPointInOdishaBounds(bbsr))
+        assertTrue(NavigationMath.isPointInOdishaBounds(puri))
+        assertFalse(NavigationMath.isPointInOdishaBounds(kolkata))
+        assertFalse(NavigationMath.isPointInOdishaBounds(mountainView))
+
+        val clamped = NavigationMath.clampToOdisha(mountainView)
+        assertTrue(NavigationMath.isPointInOdishaBounds(clamped))
+        assertEquals(NavigationMath.ODISHA_MAX_LAT, clamped.lat, 0.0001)
+        assertEquals(NavigationMath.ODISHA_MIN_LON, clamped.lon, 0.0001)
+
+        // Empty fit-zoom defaults strictly to Odisha center & zoom
+        val (defaultCenter, defaultZoom) = NavigationMath.computeFitZoom(emptyList(), 800f, 600f)
+        assertEquals(NavigationMath.ODISHA_CENTER, defaultCenter)
+        assertEquals(NavigationMath.ODISHA_DEFAULT_ZOOM, defaultZoom)
+
+        // Scale bar returns valid human-readable distance & bounded bar width
+        val (scaleLabel, scalePx) = NavigationMath.formatScaleBar(bbsr.lat, 11)
+        assertTrue(scaleLabel.endsWith("m") || scaleLabel.endsWith("km"))
+        assertTrue(scalePx in 36f..150f)
+
+        // Odisha-only Nominatim parser accepts Odisha & Orissa while rejecting West Bengal (even inside rectangular envelope!) and Jharkhand
+        val mixedNominatim = """
+            [
+              {"display_name": "Puri Beach, Puri, Odisha, India", "lat": "19.7983", "lon": "85.8249", "address": {"state": "Odisha"}},
+              {"display_name": "Cuttack, Orissa, India", "lat": "20.4625", "lon": "85.8830", "address": {"state": "Orissa"}},
+              {"display_name": "Kharagpur, West Bengal, India", "lat": "22.3460", "lon": "87.2320", "address": {"state": "West Bengal"}},
+              {"display_name": "Kolkata, West Bengal, India", "lat": "22.5726", "lon": "88.3639", "address": {"state": "West Bengal"}},
+              {"display_name": "Ranchi, Jharkhand, India", "lat": "23.3441", "lon": "85.3096", "address": {"state": "Jharkhand"}}
+            ]
+        """.trimIndent()
+        val odishaOnly = NavigationService.parseOdishaNominatimJson(mixedNominatim)
+        assertEquals(2, odishaOnly.size)
+        assertTrue(odishaOnly.all { it.displayName.contains("Odisha") || it.displayName.contains("Orissa") })
+    }
 }
+
