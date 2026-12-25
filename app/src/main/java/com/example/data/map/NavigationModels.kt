@@ -54,6 +54,91 @@ data class NavigationRoute(
     val isFewestTolls: Boolean = false
 )
 
+enum class MapLayer(
+    val label: String,
+    val urlTemplate: String,
+    val attribution: String,
+    val maxZoom: Int = 18
+) {
+    STANDARD(
+        label = "Street",
+        urlTemplate = "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        attribution = "© OpenStreetMap • OSRM",
+        maxZoom = 18
+    ),
+    TOPO(
+        label = "Terrain",
+        urlTemplate = "https://a.tile.opentopomap.org/{z}/{x}/{y}.png",
+        attribution = "© OpenTopoMap • OSM",
+        maxZoom = 16
+    ),
+    HUMANITARIAN(
+        label = "Clear",
+        urlTemplate = "https://a.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png",
+        attribution = "© HOT • OpenStreetMap",
+        maxZoom = 18
+    );
+
+    fun tileUrl(zoom: Int, x: Int, y: Int): String =
+        urlTemplate
+            .replace("{z}", zoom.toString())
+            .replace("{x}", x.toString())
+            .replace("{y}", y.toString())
+}
+
+enum class MapMarkerKind {
+    ORIGIN,
+    DESTINATION,
+    USER_GPS,
+    SAVED,
+    SEARCH_RESULT,
+    PICNIC_PLAN
+}
+
+data class MapMarker(
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val point: GeoPoint,
+    val kind: MapMarkerKind,
+    val category: String = "",
+    val openNow: Boolean? = null
+)
+
+data class MarkerCluster(
+    val id: String,
+    val center: GeoPoint,
+    val markers: List<MapMarker>
+) {
+    val isCluster: Boolean get() = markers.size > 1
+}
+
+data class SavedPlace(
+    val id: String,
+    val name: String,
+    val address: String,
+    val point: GeoPoint,
+    val category: String = "place",
+    val savedAtMillis: Long = System.currentTimeMillis()
+)
+
+data class RecentSearch(
+    val query: String,
+    val displayName: String,
+    val point: GeoPoint? = null,
+    val category: String = "",
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val count: Int = 1
+)
+
+sealed class MapError(val userMessage: String) {
+    data object NoInternet : MapError("No internet connection. Showing cached map tiles & saved places.")
+    data object Timeout : MapError("Map service took too long to respond. Please try again.")
+    data object RateLimited : MapError("Too many map requests right now. Wait a moment and retry.")
+    data class NotFound(val query: String) : MapError("No places found for \"$query\". Check spelling or widen the area.")
+    data class ServiceFailure(val detail: String) : MapError(detail.ifBlank { "Map service unavailable. Please try again." })
+}
+
 object NavigationMath {
     private const val EARTH_RADIUS_METERS = 6_371_000.0
     private val TOLL_KEYWORDS = listOf(
@@ -269,4 +354,128 @@ object NavigationMath {
     }
 
     fun floorTile(worldCoord: Double, tileSize: Double = 256.0): Int = floor(worldCoord / tileSize).toInt()
+
+    /**
+     * Shortest great-circle-approximated distance (meters) from point p to segment [a, b].
+     */
+    fun pointToSegmentDistanceMeters(p: GeoPoint, a: GeoPoint, b: GeoPoint): Double {
+        if (a.lat == b.lat && a.lon == b.lon) return haversineMeters(p, a)
+        val refLatRad = Math.toRadians((a.lat + b.lat) / 2.0)
+        val cosLat = cos(refLatRad).coerceAtLeast(0.01)
+        val ax = Math.toRadians(a.lon) * cosLat * EARTH_RADIUS_METERS
+        val ay = Math.toRadians(a.lat) * EARTH_RADIUS_METERS
+        val bx = Math.toRadians(b.lon) * cosLat * EARTH_RADIUS_METERS
+        val by = Math.toRadians(b.lat) * EARTH_RADIUS_METERS
+        val px = Math.toRadians(p.lon) * cosLat * EARTH_RADIUS_METERS
+        val py = Math.toRadians(p.lat) * EARTH_RADIUS_METERS
+
+        val dx = bx - ax
+        val dy = by - ay
+        val lenSq = dx * dx + dy * dy
+        if (lenSq <= 1e-6) return sqrt((px - ax) * (px - ax) + (py - ay) * (py - ay))
+        val t = (((px - ax) * dx + (py - ay) * dy) / lenSq).coerceIn(0.0, 1.0)
+        val projX = ax + t * dx
+        val projY = ay + t * dy
+        return sqrt((px - projX) * (px - projX) + (py - projY) * (py - projY))
+    }
+
+    fun distanceToRouteMeters(point: GeoPoint, geometry: List<GeoPoint>): Double {
+        if (geometry.isEmpty()) return Double.POSITIVE_INFINITY
+        if (geometry.size == 1) return haversineMeters(point, geometry.first())
+        var best = Double.POSITIVE_INFINITY
+        for (i in 0 until geometry.lastIndex) {
+            val d = pointToSegmentDistanceMeters(point, geometry[i], geometry[i + 1])
+            if (d < best) best = d
+        }
+        return best
+    }
+
+    fun isOffRoute(
+        currentLocation: GeoPoint,
+        route: NavigationRoute,
+        thresholdMeters: Double = 75.0
+    ): Boolean {
+        if (route.geometry.size < 2) return false
+        return distanceToRouteMeters(currentLocation, route.geometry) > thresholdMeters
+    }
+
+    /**
+     * Evenly samples up to [maxSamples] points along a route geometry for along-route POI search.
+     */
+    fun sampleRoutePoints(geometry: List<GeoPoint>, maxSamples: Int = 5): List<GeoPoint> {
+        if (geometry.isEmpty() || maxSamples <= 0) return emptyList()
+        if (geometry.size <= maxSamples) return geometry
+        val out = mutableListOf<GeoPoint>()
+        val lastIdx = geometry.lastIndex
+        for (i in 0 until maxSamples) {
+            val idx = ((i.toDouble() / (maxSamples - 1).coerceAtLeast(1)) * lastIdx).toInt().coerceIn(0, lastIdx)
+            out.add(geometry[idx])
+        }
+        return out.distinct()
+    }
+
+    /**
+     * Simple greedy screen-space marker clustering at the current zoom level.
+     */
+    fun clusterMarkers(
+        markers: List<MapMarker>,
+        zoom: Int,
+        clusterRadiusPx: Double = 58.0,
+        tileSize: Double = 256.0
+    ): List<MarkerCluster> {
+        if (markers.isEmpty()) return emptyList()
+        val projected = markers.map { m ->
+            val (wx, wy) = latLonToWorldPixel(m.point.lat, m.point.lon, zoom, tileSize)
+            Triple(m, wx, wy)
+        }
+        val used = BooleanArray(projected.size)
+        val clusters = mutableListOf<MarkerCluster>()
+        val rSq = clusterRadiusPx * clusterRadiusPx
+
+        for (i in projected.indices) {
+            if (used[i]) continue
+            val (seed, sx, sy) = projected[i]
+            used[i] = true
+            val members = mutableListOf(seed)
+            var sumLat = seed.point.lat
+            var sumLon = seed.point.lon
+
+            for (j in i + 1 until projected.size) {
+                if (used[j]) continue
+                val (other, ox, oy) = projected[j]
+                val dx = ox - sx
+                val dy = oy - sy
+                if (dx * dx + dy * dy <= rSq) {
+                    used[j] = true
+                    members.add(other)
+                    sumLat += other.point.lat
+                    sumLon += other.point.lon
+                }
+            }
+
+            clusters.add(
+                MarkerCluster(
+                    id = if (members.size == 1) seed.id else "cluster_${members.joinToString("_") { it.id }}",
+                    center = GeoPoint(sumLat / members.size, sumLon / members.size),
+                    markers = members
+                )
+            )
+        }
+        return clusters
+    }
+
+    /**
+     * Returns (minLon, minLat, maxLon, maxLat) bounding box around [center] with given [radiusMeters].
+     */
+    fun boundingBoxAround(center: GeoPoint, radiusMeters: Double): DoubleArray {
+        val deltaLat = (radiusMeters / EARTH_RADIUS_METERS) * (180.0 / PI)
+        val cosLat = cos(Math.toRadians(center.lat)).coerceAtLeast(0.05)
+        val deltaLon = (radiusMeters / (EARTH_RADIUS_METERS * cosLat)) * (180.0 / PI)
+        return doubleArrayOf(
+            (center.lon - deltaLon).coerceIn(-180.0, 180.0),
+            (center.lat - deltaLat).coerceIn(-85.0, 85.0),
+            (center.lon + deltaLon).coerceIn(-180.0, 180.0),
+            (center.lat + deltaLat).coerceIn(-85.0, 85.0)
+        )
+    }
 }

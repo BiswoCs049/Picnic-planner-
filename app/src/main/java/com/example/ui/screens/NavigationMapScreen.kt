@@ -5,20 +5,16 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
+import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,17 +29,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Toll
@@ -62,40 +57,36 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.map.GeoPoint
+import com.example.data.map.MapError
+import com.example.data.map.MapMarker
+import com.example.data.map.MapMarkerKind
+import com.example.data.map.MapPreferencesStore
+import com.example.data.map.MapTileDiskCache
 import com.example.data.map.NavigationMath
 import com.example.data.map.NavigationRoute
 import com.example.data.map.NavigationService
+import com.example.data.map.PlaceSuggestion
 import com.example.data.map.RoutePreference
+import com.example.data.map.SmartMapSearchEngine
 import com.example.data.model.PicnicPlan
 import com.example.ui.theme.BerryCrimson
 import com.example.ui.theme.BerryCrimsonContainer
@@ -105,9 +96,10 @@ import com.example.ui.theme.HarvestAmberContainer
 import com.example.ui.theme.MeadowEmerald
 import com.example.ui.theme.MeadowEmeraldContainer
 import com.example.ui.viewmodel.WorkspaceDataState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.ceil
-import kotlin.math.roundToInt
 
 @Composable
 fun NavigationMapScreen(
@@ -120,6 +112,16 @@ fun NavigationMapScreen(
     val scope = rememberCoroutineScope()
     val plans = remember(data.planSummaries) { data.planSummaries.map { it.plan } }
 
+    val mapStore = remember { MapPreferencesStore(context) }
+    val diskCache = remember { MapTileDiskCache(context) }
+
+    var activeLayer by remember { mutableStateOf(mapStore.loadLayer()) }
+    var savedPlaces by remember { mutableStateOf(mapStore.loadSavedPlaces()) }
+    var recentSearches by remember { mutableStateOf(mapStore.loadRecentSearches()) }
+    val savedNames = remember(savedPlaces) { savedPlaces.map { it.name.trim().lowercase() }.toSet() }
+    var isOnline by remember { mutableStateOf(NavigationService.isOnline(context)) }
+
+    // Route planner state
     var originQuery by remember {
         mutableStateOf(initialPlan?.startingLocation?.ifBlank { "" } ?: "")
     }
@@ -128,6 +130,17 @@ fun NavigationMapScreen(
     }
     var originPoint by remember { mutableStateOf<GeoPoint?>(null) }
     var destinationPoint by remember { mutableStateOf<GeoPoint?>(null) }
+    var userGpsPoint by remember { mutableStateOf<GeoPoint?>(null) }
+    var liveTrackingEnabled by remember { mutableStateOf(false) }
+    var isOffRoute by remember { mutableStateOf(false) }
+    var lastRerouteMillis by remember { mutableLongStateOf(0L) }
+
+    // Smart search state
+    var smartQuery by remember { mutableStateOf("") }
+    var isSuggesting by remember { mutableStateOf(false) }
+    var suggestions by remember { mutableStateOf<List<PlaceSuggestion>>(emptyList()) }
+    var searchMarkers by remember { mutableStateOf<List<MapMarker>>(emptyList()) }
+    var suggestJob by remember { mutableStateOf<Job?>(null) }
 
     var preference by remember { mutableStateOf(RoutePreference.BALANCED) }
     var routes by remember { mutableStateOf<List<NavigationRoute>>(emptyList()) }
@@ -139,7 +152,34 @@ fun NavigationMapScreen(
     // Map viewport state
     var mapCenter by remember { mutableStateOf(GeoPoint(20.5937, 78.9629)) }
     var mapZoom by remember { mutableIntStateOf(5) }
-    var lastViewportSize by remember { mutableStateOf(800f to 640f) }
+    var lastViewportSize by remember { mutableStateOf(800f to 680f) }
+
+    val selectedRoute = remember(routes, selectedRouteId, preference) {
+        routes.firstOrNull { it.id == selectedRouteId }
+            ?: NavigationMath.selectBestRoute(routes, preference)
+    }
+
+    val parsedQuery = remember(smartQuery, savedPlaces, recentSearches) {
+        if (smartQuery.isBlank()) null
+        else SmartMapSearchEngine.parseNaturalQuery(
+            rawQuery = smartQuery,
+            localPlaceNames = savedPlaces.map { it.name } + recentSearches.map { it.displayName }
+        )
+    }
+
+    val ghostSuffix = remember(smartQuery, suggestions, parsedQuery) {
+        val top = suggestions.firstOrNull()?.displayName ?: parsedQuery?.correctedQuery
+        SmartMapSearchEngine.ghostSuffix(smartQuery, top)
+    }
+
+    val predictions = remember(savedPlaces, recentSearches, userGpsPoint) {
+        SmartMapSearchEngine.predictPlaces(
+            savedPlaces = savedPlaces,
+            recentSearches = recentSearches,
+            userLocation = userGpsPoint ?: mapCenter,
+            limit = 5
+        )
+    }
 
     fun fitToActiveGeometry(activeRoutes: List<NavigationRoute>, o: GeoPoint?, d: GeoPoint?) {
         val allPts = buildList {
@@ -147,6 +187,7 @@ fun NavigationMapScreen(
             if (isEmpty()) {
                 o?.let { add(it) }
                 d?.let { add(it) }
+                searchMarkers.forEach { add(it.point) }
             }
         }
         val (center, zoom) = NavigationMath.computeFitZoom(
@@ -162,36 +203,55 @@ fun NavigationMapScreen(
         startOverride: GeoPoint? = originPoint,
         destOverride: GeoPoint? = destinationPoint,
         startText: String = originQuery,
-        destText: String = destinationQuery
+        destText: String = destinationQuery,
+        silentReroute: Boolean = false
     ) {
         if (startOverride == null && startText.trim().length < 2) {
-            errorMessage = "Enter a starting location or tap Use My GPS."
+            if (!silentReroute) errorMessage = "Enter a starting location or tap Use My GPS."
             return
         }
         if (destOverride == null && destText.trim().length < 2) {
-            errorMessage = "Enter a destination or pick a picnic plan above."
+            if (!silentReroute) errorMessage = "Enter a destination or pick a picnic plan above."
+            return
+        }
+        isOnline = NavigationService.isOnline(context)
+        if (!isOnline) {
+            if (!silentReroute) errorMessage = MapError.NoInternet.userMessage
             return
         }
         scope.launch {
-            isSearching = true
-            errorMessage = null
+            if (!silentReroute) {
+                isSearching = true
+                errorMessage = null
+            }
             try {
-                val resolvedStart = startOverride ?: NavigationService.geocodePlace(startText).getOrElse {
-                    errorMessage = it.message ?: "Could not find starting location."
-                    return@launch
-                }.first().also {
-                    originQuery = it.displayName.substringBefore(",").ifBlank { startText }
-                }.point
+                val resolvedStart = startOverride ?: run {
+                    val fixed = SmartMapSearchEngine.correctQuery(startText).first
+                    NavigationService.geocodePlace(fixed).getOrElse {
+                        errorMessage = it.message ?: "Could not find starting location."
+                        return@launch
+                    }.first().also {
+                        originQuery = it.displayName.substringBefore(",").ifBlank { startText }
+                    }.point
+                }
 
-                val resolvedDest = destOverride ?: NavigationService.geocodePlace(destText).getOrElse {
-                    errorMessage = it.message ?: "Could not find destination."
-                    return@launch
-                }.first().also {
-                    destinationQuery = it.displayName.substringBefore(",").ifBlank { destText }
-                }.point
+                val resolvedDest = destOverride ?: run {
+                    val fixed = SmartMapSearchEngine.correctQuery(destText).first
+                    NavigationService.geocodePlace(fixed).getOrElse {
+                        errorMessage = it.message ?: "Could not find destination."
+                        return@launch
+                    }.first().also {
+                        destinationQuery = it.displayName.substringBefore(",").ifBlank { destText }
+                    }.point
+                }
 
                 originPoint = resolvedStart
                 destinationPoint = resolvedDest
+                recentSearches = mapStore.recordRecentSearch(
+                    query = destinationQuery,
+                    displayName = destinationQuery,
+                    point = resolvedDest
+                )
 
                 val fetched = NavigationService.fetchRoutes(
                     origin = resolvedStart,
@@ -205,11 +265,126 @@ fun NavigationMapScreen(
                 routes = fetched
                 val best = NavigationMath.selectBestRoute(fetched, preference) ?: fetched.first()
                 selectedRouteId = best.id
-                showAllSteps = false
-                fitToActiveGeometry(fetched, resolvedStart, resolvedDest)
+                isOffRoute = false
+                if (!silentReroute) {
+                    showAllSteps = false
+                    fitToActiveGeometry(fetched, resolvedStart, resolvedDest)
+                } else {
+                    onFeedback("Rerouted via ${best.label} (${NavigationMath.formatDuration(best.durationSeconds)}).")
+                }
             } finally {
-                isSearching = false
+                if (!silentReroute) isSearching = false
             }
+        }
+    }
+
+    // Debounced smart search autocomplete (300ms) with cancellation of outdated requests
+    fun triggerSmartAutocomplete(input: String, immediate: Boolean = false) {
+        smartQuery = input
+        suggestJob?.cancel()
+        if (input.trim().length < 2) {
+            suggestions = emptyList()
+            isSuggesting = false
+            return
+        }
+        suggestJob = scope.launch {
+            if (!immediate) delay(300L)
+            isSuggesting = true
+            try {
+                val parsed = SmartMapSearchEngine.parseNaturalQuery(
+                    rawQuery = input,
+                    localPlaceNames = savedPlaces.map { it.name } + recentSearches.map { it.displayName }
+                )
+                isOnline = NavigationService.isOnline(context)
+                if (!isOnline) {
+                    // Graceful offline search over saved places & recent searches
+                    val localHits = savedPlaces
+                        .map { it to SmartMapSearchEngine.fuzzyMatchScore(parsed.correctedQuery, "${it.name} ${it.address}") }
+                        .filter { it.second >= 0.45 }
+                        .sortedByDescending { it.second }
+                        .take(5)
+                        .map { (p, _) -> PlaceSuggestion(p.name, p.point) }
+                    suggestions = localHits
+                    errorMessage = if (localHits.isEmpty()) MapError.NoInternet.userMessage else null
+                    return@launch
+                }
+
+                val searchResult = if (parsed.alongRoute && selectedRoute != null) {
+                    NavigationService.searchAlongRoute(
+                        query = parsed.correctedQuery,
+                        route = selectedRoute,
+                        corridorMeters = parsed.radiusMeters ?: 3_000.0,
+                        limit = 5
+                    )
+                } else {
+                    NavigationService.autocompletePlaces(
+                        query = parsed.correctedQuery,
+                        nearPoint = userGpsPoint ?: mapCenter,
+                        radiusMeters = parsed.radiusMeters,
+                        limit = 5
+                    )
+                }
+
+                searchResult.onSuccess { list ->
+                    suggestions = list.take(5)
+                    errorMessage = null
+                    if (immediate) {
+                        searchMarkers = list.mapIndexed { idx, p ->
+                            val short = p.displayName.substringBefore(",").trim().ifBlank { p.displayName }
+                            MapMarker(
+                                id = "search_$idx",
+                                title = short,
+                                subtitle = p.displayName,
+                                point = p.point,
+                                kind = MapMarkerKind.SEARCH_RESULT,
+                                category = parsed.category.orEmpty(),
+                                openNow = if (parsed.openNow) true else null
+                            )
+                        }
+                        if (list.isNotEmpty()) {
+                            mapCenter = list.first().point
+                            mapZoom = if (parsed.radiusMeters != null && parsed.radiusMeters <= 3_000.0) 14 else 12
+                            recentSearches = mapStore.recordRecentSearch(
+                                query = input,
+                                displayName = list.first().displayName.substringBefore(","),
+                                point = list.first().point,
+                                category = parsed.category.orEmpty()
+                            )
+                        }
+                    }
+                }.onFailure { err ->
+                    suggestions = emptyList()
+                    if (immediate) errorMessage = err.message ?: MapError.NotFound(input).userMessage
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                isSuggesting = false
+            }
+        }
+    }
+
+    fun applySelectedPlace(name: String, point: GeoPoint, address: String = "", category: String = "") {
+        val short = name.substringBefore(",").trim().ifBlank { name }
+        destinationQuery = short
+        destinationPoint = point
+        smartQuery = short
+        suggestions = emptyList()
+        searchMarkers = listOf(
+            MapMarker(
+                id = "search_selected",
+                title = short,
+                subtitle = address.ifBlank { name },
+                point = point,
+                kind = MapMarkerKind.SEARCH_RESULT,
+                category = category
+            )
+        )
+        recentSearches = mapStore.recordRecentSearch(short, short, point, category)
+        mapCenter = point
+        mapZoom = 14
+        if (originPoint != null || originQuery.trim().length >= 2) {
+            runRouteSearch(startOverride = originPoint, destOverride = point, startText = originQuery, destText = short)
         }
     }
 
@@ -217,15 +392,18 @@ fun NavigationMapScreen(
         val last = getLastKnownLocation(context)
         if (last != null) {
             val pt = GeoPoint(last.latitude, last.longitude)
+            userGpsPoint = pt
             originPoint = pt
             originQuery = "My GPS Location"
-            scope.launch {
-                NavigationService.reverseGeocode(pt).onSuccess { label ->
-                    originQuery = label.substringBefore(",").ifBlank { "My GPS Location" }
+            if (NavigationService.isOnline(context)) {
+                scope.launch {
+                    NavigationService.reverseGeocode(pt).onSuccess { label ->
+                        originQuery = label.substringBefore(",").ifBlank { "My GPS Location" }
+                    }
                 }
             }
             if (destinationQuery.isNotBlank()) {
-                runRouteSearch(startOverride = pt, destOverride = null, startText = originQuery, destText = destinationQuery)
+                runRouteSearch(startOverride = pt, destOverride = destinationPoint, startText = originQuery, destText = destinationQuery)
             } else {
                 mapCenter = pt
                 mapZoom = 13
@@ -244,19 +422,73 @@ fun NavigationMapScreen(
         if (granted) {
             useDeviceLocation()
         } else {
-            errorMessage = "Location permission denied. You can still type any starting address."
+            liveTrackingEnabled = false
+            errorMessage = "Location permission denied. You can still search and enter addresses manually."
         }
     }
 
+    fun hasLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
     fun requestGpsOrUse() {
-        val fineGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarseGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (fineGranted || coarseGranted) {
+        if (hasLocationPermission()) {
             useDeviceLocation()
         } else {
             locationPermLauncher.launch(
                 arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             )
+        }
+    }
+
+    // Live GPS tracking & automatic rerouting when user leaves the active route (> 75m off-route)
+    DisposableEffect(liveTrackingEnabled, selectedRoute?.id) {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (!liveTrackingEnabled || lm == null || !hasLocationPermission()) {
+            return@DisposableEffect onDispose {}
+        }
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                val pt = GeoPoint(location.latitude, location.longitude)
+                userGpsPoint = pt
+                val active = selectedRoute ?: return
+                val off = NavigationMath.isOffRoute(pt, active, thresholdMeters = 75.0)
+                isOffRoute = off
+                val now = System.currentTimeMillis()
+                if (off && destinationPoint != null && (now - lastRerouteMillis) > 15_000L) {
+                    lastRerouteMillis = now
+                    runRouteSearch(
+                        startOverride = pt,
+                        destOverride = destinationPoint,
+                        startText = "My GPS Location",
+                        destText = destinationQuery,
+                        silentReroute = true
+                    )
+                }
+            }
+
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+        }
+        runCatching {
+            @SuppressLint("MissingPermission")
+            fun register() {
+                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 4_000L, 12f, listener, Looper.getMainLooper())
+                }
+                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                    lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 6_000L, 20f, listener, Looper.getMainLooper())
+                }
+            }
+            register()
+        }
+        onDispose {
+            runCatching { lm.removeUpdates(listener) }
         }
     }
 
@@ -267,20 +499,29 @@ fun NavigationMapScreen(
             originPoint = null
             destinationPoint = null
             if (initialPlan.startingLocation.isNotBlank() && initialPlan.destination.isNotBlank()) {
-                runRouteSearch(
-                    startOverride = null,
-                    destOverride = null,
-                    startText = initialPlan.startingLocation,
-                    destText = initialPlan.destination
-                )
+                runRouteSearch(null, null, initialPlan.startingLocation, initialPlan.destination)
             }
             onConsumeInitialPlan()
         }
     }
 
-    val selectedRoute = remember(routes, selectedRouteId, preference) {
-        routes.firstOrNull { it.id == selectedRouteId }
-            ?: NavigationMath.selectBestRoute(routes, preference)
+    // Build combined markers list for clustering on map canvas
+    val mapMarkers = remember(originPoint, destinationPoint, userGpsPoint, savedPlaces, searchMarkers, originQuery, destinationQuery) {
+        buildList {
+            userGpsPoint?.let {
+                add(MapMarker("gps_me", "My Location", "Live GPS fix", it, MapMarkerKind.USER_GPS))
+            }
+            originPoint?.let {
+                add(MapMarker("origin_pin", originQuery.ifBlank { "Start" }, "Starting point", it, MapMarkerKind.ORIGIN))
+            }
+            destinationPoint?.let {
+                add(MapMarker("dest_pin", destinationQuery.ifBlank { "Destination" }, "Destination", it, MapMarkerKind.DESTINATION))
+            }
+            savedPlaces.forEach { saved ->
+                add(MapMarker("saved_${saved.id}", saved.name, saved.address, saved.point, MapMarkerKind.SAVED, saved.category))
+            }
+            addAll(searchMarkers)
+        }
     }
 
     LazyColumn(
@@ -290,7 +531,7 @@ fun NavigationMapScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Header & Route Controls Card
+        // 1. Smart Search, Predictions & Saved Places Card
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
@@ -309,12 +550,12 @@ fun NavigationMapScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Shortest & Fewer-Toll Route",
+                                text = "Smart Map & Low-Toll Route",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Compare live driving paths and minimize tollgates",
+                                text = "Ghost autocomplete, typo tolerance, layers & live reroute",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -334,6 +575,105 @@ fun NavigationMapScreen(
                         }
                     }
 
+                    SmartPlaceSearchSection(
+                        query = smartQuery,
+                        ghostSuffix = ghostSuffix,
+                        parsedQuery = parsedQuery,
+                        isSuggesting = isSuggesting,
+                        suggestions = suggestions,
+                        predictions = predictions,
+                        savedPlaces = savedPlaces,
+                        savedNames = savedNames,
+                        onQueryChange = { triggerSmartAutocomplete(it, immediate = false) },
+                        onAcceptGhost = {
+                            val accepted = (smartQuery + ghostSuffix).trim()
+                            if (accepted.isNotBlank()) {
+                                triggerSmartAutocomplete(accepted, immediate = true)
+                            }
+                        },
+                        onSubmitSearch = { triggerSmartAutocomplete(smartQuery, immediate = true) },
+                        onPickSuggestion = { s ->
+                            applySelectedPlace(s.displayName, s.point, s.displayName, parsedQuery?.category.orEmpty())
+                        },
+                        onToggleSaveSuggestion = { s ->
+                            val short = s.displayName.substringBefore(",").trim().ifBlank { s.displayName }
+                            savedPlaces = mapStore.toggleSavedPlace(short, s.displayName, s.point, parsedQuery?.category.orEmpty())
+                            onFeedback(if (short.lowercase() in savedPlaces.map { it.name.lowercase() }) "Saved $short" else "Removed $short")
+                        },
+                        onPickPrediction = { pred ->
+                            if (pred.point != null) {
+                                applySelectedPlace(pred.title, pred.point, pred.subtitle, pred.category)
+                            } else {
+                                triggerSmartAutocomplete(pred.title, immediate = true)
+                            }
+                        },
+                        onPickSavedPlace = { saved ->
+                            applySelectedPlace(saved.name, saved.point, saved.address, saved.category)
+                        },
+                        onRemoveSavedPlace = { saved ->
+                            savedPlaces = mapStore.removeSavedPlace(saved.id)
+                        }
+                    )
+                }
+            }
+        }
+
+        // 2. Interactive Multi-Layer Map Canvas with Clustering
+        item {
+            InteractiveRouteMapCard(
+                center = mapCenter,
+                zoom = mapZoom,
+                layer = activeLayer,
+                isOnline = isOnline,
+                isOffRoute = isOffRoute,
+                markers = mapMarkers,
+                routes = routes,
+                selectedRouteId = selectedRoute?.id,
+                diskCache = diskCache,
+                savedNames = savedNames,
+                onSelectLayer = { layer ->
+                    activeLayer = layer
+                    mapStore.saveLayer(layer)
+                },
+                onViewportSize = { w, h -> lastViewportSize = w to h },
+                onPanBy = { dx, dy ->
+                    val (cx, cy) = NavigationMath.latLonToWorldPixel(mapCenter.lat, mapCenter.lon, mapZoom)
+                    mapCenter = NavigationMath.worldPixelToLatLon(cx - dx, cy - dy, mapZoom)
+                },
+                onZoomIn = { mapZoom = (mapZoom + 1).coerceAtMost(activeLayer.maxZoom) },
+                onZoomOut = { mapZoom = (mapZoom - 1).coerceAtLeast(3) },
+                onZoomToPoint = { pt, targetZoom ->
+                    mapCenter = pt
+                    mapZoom = targetZoom.coerceAtMost(activeLayer.maxZoom)
+                },
+                onRecenter = { fitToActiveGeometry(routes, originPoint, destinationPoint) },
+                onToggleSaveMarker = { marker ->
+                    savedPlaces = mapStore.toggleSavedPlace(marker.title, marker.subtitle, marker.point, marker.category)
+                    onFeedback(if (marker.title.lowercase() in savedPlaces.map { it.name.lowercase() }) "Saved ${marker.title}" else "Removed ${marker.title}")
+                },
+                onRouteToMarker = { marker ->
+                    destinationQuery = marker.title
+                    destinationPoint = marker.point
+                    if (originPoint != null || originQuery.trim().length >= 2) {
+                        runRouteSearch(originPoint, marker.point, originQuery, marker.title)
+                    } else {
+                        onFeedback("Enter a starting point or tap GPS to get directions to ${marker.title}.")
+                    }
+                }
+            )
+        }
+
+        // 3. Route Planner & Picnic Quick Chips
+        item {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     if (plans.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(plans, key = { it.id }) { plan ->
@@ -432,29 +772,65 @@ fun NavigationMapScreen(
                                     .testTag("route_pref_${pref.name.lowercase()}")
                             )
                         }
+                        item {
+                            FilterChip(
+                                selected = liveTrackingEnabled,
+                                onClick = {
+                                    if (!liveTrackingEnabled && !hasLocationPermission()) {
+                                        locationPermLauncher.launch(
+                                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                                        )
+                                    } else {
+                                        liveTrackingEnabled = !liveTrackingEnabled
+                                        if (!liveTrackingEnabled) isOffRoute = false
+                                    }
+                                },
+                                label = { Text(if (liveTrackingEnabled) "Auto-Reroute ON" else "Auto-Reroute") },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("map_auto_reroute_chip")
+                            )
+                        }
                     }
 
-                    Button(
-                        onClick = { runRouteSearch() },
-                        enabled = !isSearching,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("find_routes_button")
-                    ) {
-                        if (isSearching) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Finding Best Routes...")
-                        } else {
-                            Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Find Shortest & Low-Toll Routes", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { runRouteSearch() },
+                            enabled = !isSearching,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("find_routes_button")
+                        ) {
+                            if (isSearching) {
+                                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Finding Routes...")
+                            } else {
+                                Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Find Routes", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        if (destinationPoint != null && destinationQuery.isNotBlank()) {
+                            val isSaved = destinationQuery.trim().lowercase() in savedNames
+                            OutlinedButton(
+                                onClick = {
+                                    savedPlaces = mapStore.toggleSavedPlace(destinationQuery, destinationQuery, destinationPoint!!)
+                                    onFeedback(if (isSaved) "Removed $destinationQuery" else "Saved $destinationQuery")
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("save_destination_button")
+                            ) {
+                                Icon(
+                                    if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                    contentDescription = if (isSaved) "Remove saved destination" else "Save destination",
+                                    tint = if (isSaved) HarvestAmber else ForestPrimary
+                                )
+                            }
                         }
                     }
 
@@ -479,27 +855,7 @@ fun NavigationMapScreen(
             }
         }
 
-        // 2. Interactive OSM Tile + Route Overlay Map
-        item {
-            InteractiveRouteMapCard(
-                center = mapCenter,
-                zoom = mapZoom,
-                origin = originPoint,
-                destination = destinationPoint,
-                routes = routes,
-                selectedRouteId = selectedRoute?.id,
-                onViewportSize = { w, h -> lastViewportSize = w to h },
-                onPanBy = { dx, dy ->
-                    val (cx, cy) = NavigationMath.latLonToWorldPixel(mapCenter.lat, mapCenter.lon, mapZoom)
-                    mapCenter = NavigationMath.worldPixelToLatLon(cx - dx, cy - dy, mapZoom)
-                },
-                onZoomIn = { mapZoom = (mapZoom + 1).coerceAtMost(17) },
-                onZoomOut = { mapZoom = (mapZoom - 1).coerceAtLeast(3) },
-                onRecenter = { fitToActiveGeometry(routes, originPoint, destinationPoint) }
-            )
-        }
-
-        // 3. Route Comparison Cards + Start External Turn-by-Turn Navigation
+        // 4. Route Comparison Cards + Start External Turn-by-Turn Navigation + Directions
         if (routes.isNotEmpty()) {
             item {
                 Text(
@@ -510,10 +866,9 @@ fun NavigationMapScreen(
             }
 
             items(routes, key = { it.id }) { route ->
-                val isSelected = route.id == selectedRoute?.id
                 RouteOptionCard(
                     route = route,
-                    isSelected = isSelected,
+                    isSelected = route.id == selectedRoute?.id,
                     onClick = { selectedRouteId = route.id }
                 )
             }
@@ -535,10 +890,7 @@ fun NavigationMapScreen(
                                 onFeedback("Could not open Google Maps on this device.")
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ForestPrimary,
-                            contentColor = Color.White
-                        ),
+                        colors = ButtonDefaults.buttonColors(containerColor = ForestPrimary, contentColor = Color.White),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -554,7 +906,6 @@ fun NavigationMapScreen(
                     }
                 }
 
-                // 4. Turn-by-turn Steps
                 if (active.steps.isNotEmpty()) {
                     item {
                         Card(
@@ -592,11 +943,7 @@ fun NavigationMapScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = step.instruction,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Medium
-                                            )
+                                            Text(step.instruction, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                                             Text(
                                                 text = "${NavigationMath.formatDistance(step.distanceMeters)} • ${NavigationMath.formatDuration(step.durationSeconds)}",
                                                 style = MaterialTheme.typography.labelSmall,
@@ -726,212 +1073,6 @@ private fun RouteOptionCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun InteractiveRouteMapCard(
-    center: GeoPoint,
-    zoom: Int,
-    origin: GeoPoint?,
-    destination: GeoPoint?,
-    routes: List<NavigationRoute>,
-    selectedRouteId: String?,
-    onViewportSize: (Float, Float) -> Unit,
-    onPanBy: (Float, Float) -> Unit,
-    onZoomIn: () -> Unit,
-    onZoomOut: () -> Unit,
-    onRecenter: () -> Unit
-) {
-    val tileBitmaps = remember { mutableStateMapOf<String, Bitmap>() }
-    val density = LocalDensity.current
-
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(320.dp)
-            .testTag("interactive_route_map_card")
-    ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val widthPx = with(density) { maxWidth.toPx() }
-            val heightPx = with(density) { maxHeight.toPx() }
-            LaunchedEffect(widthPx, heightPx) {
-                onViewportSize(widthPx, heightPx)
-            }
-
-            val tileSize = 256.0
-            val (centerWX, centerWY) = NavigationMath.latLonToWorldPixel(center.lat, center.lon, zoom, tileSize)
-            val topLeftWX = centerWX - widthPx / 2.0
-            val topLeftWY = centerWY - heightPx / 2.0
-            val minTX = NavigationMath.floorTile(topLeftWX, tileSize)
-            val maxTX = ceil((topLeftWX + widthPx) / tileSize).toInt()
-            val minTY = NavigationMath.floorTile(topLeftWY, tileSize)
-            val maxTY = ceil((topLeftWY + heightPx) / tileSize).toInt()
-            val maxTileIndex = (1 shl zoom.coerceIn(1, 18)) - 1
-
-            LaunchedEffect(zoom, minTX, maxTX, minTY, maxTY) {
-                for (tx in minTX..maxTX) {
-                    val wrappedX = NavigationMath.clampTileX(tx, zoom)
-                    for (ty in minTY..maxTY) {
-                        if (ty < 0 || ty > maxTileIndex) continue
-                        val key = "$zoom/$wrappedX/$ty"
-                        if (!tileBitmaps.containsKey(key)) {
-                            val bmp = NavigationService.fetchOsmTile(zoom, wrappedX, ty)
-                            if (bmp != null) {
-                                tileBitmaps[key] = bmp
-                            }
-                        }
-                    }
-                }
-            }
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFFE7F0E9), Color(0xFFDCE7DF))
-                        )
-                    )
-                    .pointerInput(zoom) {
-                        detectTransformGestures { _, pan, gestureZoom, _ ->
-                            if (pan != Offset.Zero) {
-                                onPanBy(pan.x, pan.y)
-                            }
-                            if (gestureZoom > 1.25f) onZoomIn()
-                            else if (gestureZoom < 0.78f) onZoomOut()
-                        }
-                    }
-            ) {
-                // Draw subtle offline-safe grid underneath tiles
-                val gridStep = 64f
-                var gx = 0f
-                while (gx < size.width) {
-                    drawLine(Color(0x182D6A4F), Offset(gx, 0f), Offset(gx, size.height), strokeWidth = 1f)
-                    gx += gridStep
-                }
-                var gy = 0f
-                while (gy < size.height) {
-                    drawLine(Color(0x182D6A4F), Offset(0f, gy), Offset(size.width, gy), strokeWidth = 1f)
-                    gy += gridStep
-                }
-
-                // Draw fetched OpenStreetMap raster tiles
-                for (tx in minTX..maxTX) {
-                    val wrappedX = NavigationMath.clampTileX(tx, zoom)
-                    for (ty in minTY..maxTY) {
-                        if (ty < 0 || ty > maxTileIndex) continue
-                        val key = "$zoom/$wrappedX/$ty"
-                        val bmp = tileBitmaps[key] ?: continue
-                        val drawX = (tx * tileSize - topLeftWX).roundToInt()
-                        val drawY = (ty * tileSize - topLeftWY).roundToInt()
-                        drawImage(
-                            image = bmp.asImageBitmap(),
-                            dstOffset = IntOffset(drawX, drawY),
-                            dstSize = IntSize(tileSize.toInt() + 1, tileSize.toInt() + 1)
-                        )
-                    }
-                }
-
-                fun toScreen(pt: GeoPoint): Offset {
-                    val (wx, wy) = NavigationMath.latLonToWorldPixel(pt.lat, pt.lon, zoom, tileSize)
-                    return Offset((wx - topLeftWX).toFloat(), (wy - topLeftWY).toFloat())
-                }
-
-                // Draw alternate routes first, selected route on top
-                val ordered = routes.sortedBy { if (it.id == selectedRouteId) 1 else 0 }
-                ordered.forEach { route ->
-                    if (route.geometry.size < 2) return@forEach
-                    val path = Path().apply {
-                        val first = toScreen(route.geometry.first())
-                        moveTo(first.x, first.y)
-                        for (i in 1 until route.geometry.size) {
-                            val p = toScreen(route.geometry[i])
-                            lineTo(p.x, p.y)
-                        }
-                    }
-                    val selected = route.id == selectedRouteId
-                    val color = when {
-                        selected && route.isFewestTolls -> Color(0xFF15803D)
-                        selected -> Color(0xFF2D6A4F)
-                        route.isFewestTolls -> Color(0xFFD97706).copy(alpha = 0.65f)
-                        else -> Color(0xFF64748B).copy(alpha = 0.55f)
-                    }
-                    if (selected) {
-                        drawPath(
-                            path = path,
-                            color = Color.White.copy(alpha = 0.88f),
-                            style = Stroke(width = 14f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                        )
-                    }
-                    drawPath(
-                        path = path,
-                        color = color,
-                        style = Stroke(
-                            width = if (selected) 8.5f else 5.5f,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
-                    )
-                }
-
-                // Origin pin (emerald)
-                origin?.let { o ->
-                    val p = toScreen(o)
-                    drawCircle(Color.White, radius = 14f, center = p)
-                    drawCircle(Color(0xFF15803D), radius = 10f, center = p)
-                }
-                // Destination pin (crimson)
-                destination?.let { d ->
-                    val p = toScreen(d)
-                    drawCircle(Color.White, radius = 15f, center = p)
-                    drawCircle(Color(0xFFB91C1C), radius = 10.5f, center = p)
-                }
-            }
-
-            // Zoom & recenter controls (48dp touch targets)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shadowElevation = 2.dp) {
-                    IconButton(onClick = onZoomIn, modifier = Modifier.testTag("map_zoom_in_button")) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Zoom in")
-                    }
-                }
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shadowElevation = 2.dp) {
-                    IconButton(onClick = onZoomOut, modifier = Modifier.testTag("map_zoom_out_button")) {
-                        Icon(Icons.Rounded.Remove, contentDescription = "Zoom out")
-                    }
-                }
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shadowElevation = 2.dp) {
-                    IconButton(onClick = onRecenter, modifier = Modifier.testTag("map_recenter_button")) {
-                        Icon(Icons.Rounded.MyLocation, contentDescription = "Recenter route", tint = ForestPrimary)
-                    }
-                }
-            }
-
-            // Attribution chip
-            Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-            ) {
-                Text(
-                    text = "© OpenStreetMap • OSRM",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
         }

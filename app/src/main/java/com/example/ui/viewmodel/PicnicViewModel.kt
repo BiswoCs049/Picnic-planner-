@@ -17,6 +17,7 @@ import com.example.data.model.ParticipantSummary
 import com.example.data.model.Payment
 import com.example.data.model.PaymentMethod
 import com.example.data.model.PaymentStatus
+import com.example.data.model.PicnicFinancialMath
 import com.example.data.model.PicnicParticipant
 import com.example.data.model.PicnicPlan
 import com.example.data.model.PicnicStatus
@@ -132,7 +133,13 @@ class PicnicViewModel(
 
     private val adminStreams: Flow<AdminPart> = combine(
         safeFlow(adminAuthRepo.observeSharedSettings()),
-        if (currentAdmin.isMainSuperAdmin) {
+        if (currentAdmin.isMainSuperAdmin ||
+            PicnicFinancialMath.isMasterSuperAdmin(
+                currentAdmin.email,
+                currentAdmin.username,
+                currentAdmin.accountKey
+            )
+        ) {
             safeFlow(adminAuthRepo.observeAdminAccounts())
         } else flowOf(emptyList()),
         if (currentAdmin.hasPermission(AdminPermission.VIEW_ACTIVITY_LOGS)) {

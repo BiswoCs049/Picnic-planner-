@@ -25,6 +25,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -1079,41 +1080,50 @@ class AdminAuthRepository(
     fun observeAdminAccounts(): Flow<List<AdminAccount>> = flow {
         val uid = requireUserId()
         val path = "admin_accounts"
-        emitAll(
-            db.collection("admin_accounts")
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(AdminAccount::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .filterNot { it.isSoftDeleted }
-                        .map { acct ->
-                            val redactedHash = if (acct.passwordHash.isNotBlank()) "HASHED" else ""
-                            val redactedSalt = if (acct.passwordSalt.isNotBlank()) "SALTED" else ""
-                            if (PicnicFinancialMath.isMasterSuperAdmin(acct.email, acct.username, acct.accountKey)) {
-                                acct.copy(
-                                    username = PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
-                                    displayName = if (acct.displayName.isNotBlank() && acct.displayName != "Chief Organizer") acct.displayName else PicnicFinancialMath.MASTER_SUPER_ADMIN_USERNAME,
-                                    role = AdminRole.SUPER_ADMIN.name,
-                                    status = AdminAccountStatus.ACTIVE.name,
-                                    permissions = AdminPermission.ALL_KEYS,
-                                    passwordHash = redactedHash,
-                                    passwordSalt = redactedSalt
-                                )
-                            } else if (acct.accountKey != "super_dummy" && acct.accountKey != "superadmin") {
-                                acct.copy(
-                                    role = AdminRole.ADMIN.name,
-                                    passwordHash = redactedHash,
-                                    passwordSalt = redactedSalt
-                                )
-                            } else {
-                                acct.copy(
-                                    passwordHash = redactedHash,
-                                    passwordSalt = redactedSalt
-                                )
-                            }
+        val accountsFlow = db.collection("admin_accounts")
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { doc ->
+                    runCatching {
+                        doc.toObject(
+                            AdminAccount::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )?.let { acct ->
+                            val resolvedKey = acct.accountKey.ifBlank { doc.id }
+                            acct.copy(
+                                id = doc.id,
+                                accountKey = resolvedKey,
+                                username = acct.username.ifBlank { resolvedKey }
+                            )
                         }
-                        .sortedWith(compareByDescending<AdminAccount> { it.roleEnum == AdminRole.SUPER_ADMIN }.thenBy { it.username.lowercase() })
+                    }.getOrNull()
                 }
-                .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
+            }
+            .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
+
+        val sessionsFlow = db.collection("admins")
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { doc ->
+                    runCatching {
+                        doc.toObject(
+                            AdminSession::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )?.let { sess ->
+                            sess.copy(
+                                id = doc.id,
+                                uid = sess.uid.ifBlank { doc.id }
+                            )
+                        }
+                    }.getOrNull()
+                }
+            }
+            .catch { emit(emptyList()) }
+
+        emitAll(
+            combine(accountsFlow, sessionsFlow) { accounts, sessions ->
+                AdminAccountListBuilder.mergeAccountsAndSessions(accounts, sessions)
+            }
         )
     }
 

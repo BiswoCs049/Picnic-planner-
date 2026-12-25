@@ -151,6 +151,7 @@ fun AdminManagementScreen(
     var statusFilter by remember { mutableStateOf<AdminAccountStatus?>(null) }
     var permissionFilter by remember { mutableStateOf<String?>(null) }
     var dateFilter by remember { mutableStateOf(AdminDateFilter.ALL) }
+    var showDeleted by remember { mutableStateOf(false) }
     var sortColumn by remember { mutableStateOf(AdminSortColumn.USERNAME) }
     var sortAscending by remember { mutableStateOf(true) }
     var showSortMenu by remember { mutableStateOf(false) }
@@ -160,25 +161,35 @@ fun AdminManagementScreen(
 
     val canManageUsers = PicnicFinancialMath.canManageAdmins(currentAdmin, data.settings?.superAdminUid)
 
-    val visibleAdmins = remember(data.admins) {
+    val nonLegacyAdmins = remember(data.admins) {
         data.admins.filterNot { acct ->
-            acct.isSoftDeleted || run {
-                val slug = (acct.username + acct.accountKey + acct.displayName + acct.email)
-                    .lowercase().replace(Regex("[^a-z0-9]"), "")
-                slug.contains("alokkumar") && !PicnicFinancialMath.isMasterSuperAdmin(acct.email, acct.username, acct.accountKey)
-            }
+            val key = acct.accountKey.ifBlank { acct.id }
+            val slug = (acct.username + key + acct.displayName + acct.email)
+                .lowercase().replace(Regex("[^a-z0-9]"), "")
+            slug.contains("alokkumar") && !PicnicFinancialMath.isMasterSuperAdmin(acct.email, acct.username, key)
         }
+    }
+    val deletedAdmins = remember(nonLegacyAdmins) {
+        nonLegacyAdmins.filter { acct ->
+            val key = acct.accountKey.ifBlank { acct.id }
+            acct.isSoftDeleted && !PicnicFinancialMath.isMasterSuperAdmin(acct.email, acct.username, key)
+        }
+    }
+    val visibleAdmins = remember(nonLegacyAdmins, showDeleted) {
+        nonLegacyAdmins.filterNot { acct -> acct.isSoftDeleted && !showDeleted }
     }
     val superAdminAccounts = remember(visibleAdmins) {
         visibleAdmins.filter {
-            PicnicFinancialMath.isMasterSuperAdmin(it.email, it.username, it.accountKey) ||
-                it.accountKey == "super_dummy" || it.accountKey == "superadmin"
+            val key = it.accountKey.ifBlank { it.id }
+            PicnicFinancialMath.isMasterSuperAdmin(it.email, it.username, key) ||
+                key == "super_dummy" || key == "superadmin"
         }
     }
     val standardAdminAccounts = remember(visibleAdmins) {
         visibleAdmins.filterNot {
-            PicnicFinancialMath.isMasterSuperAdmin(it.email, it.username, it.accountKey) ||
-                it.accountKey == "super_dummy" || it.accountKey == "superadmin"
+            val key = it.accountKey.ifBlank { it.id }
+            PicnicFinancialMath.isMasterSuperAdmin(it.email, it.username, key) ||
+                key == "super_dummy" || key == "superadmin"
         }
     }
 
@@ -220,9 +231,10 @@ fun AdminManagementScreen(
         filteredSortedAdmins.subList(from, to)
     }
 
-    val activeCount = standardAdminAccounts.count { it.statusEnum == AdminAccountStatus.ACTIVE && it.active }
-    val pendingCount = standardAdminAccounts.count { it.statusEnum == AdminAccountStatus.PENDING }
-    val lockedCount = standardAdminAccounts.count { it.isLockedNow || it.mustChangePassword }
+    val activeCount = standardAdminAccounts.count { !it.isSoftDeleted && it.statusEnum == AdminAccountStatus.ACTIVE && it.active }
+    val pendingCount = standardAdminAccounts.count { !it.isSoftDeleted && it.statusEnum == AdminAccountStatus.PENDING }
+    val lockedCount = standardAdminAccounts.count { !it.isSoftDeleted && (it.isLockedNow || it.mustChangePassword) }
+    val hasActiveFilters = searchQuery.isNotBlank() || statusFilter != null || permissionFilter != null || dateFilter != AdminDateFilter.ALL
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("admin_management_list"),
@@ -332,23 +344,25 @@ fun AdminManagementScreen(
                             Text("Change Password")
                         }
                     }
-                    OutlinedButton(
-                        onClick = onRunMigration,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("run_migration_button")
-                    ) {
-                        Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Run Idempotent Additive Schema Migration & Backup")
-                    }
-                    OutlinedButton(
-                        onClick = { showWorkspaceInviteDialog = true },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("share_workspace_invite_button")
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Share Download Page & Invite Link")
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onRunMigration,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("run_migration_button")
+                        ) {
+                            Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Migrate & Backup", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { showWorkspaceInviteDialog = true },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("share_workspace_invite_button")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Share Invite", maxLines = 1)
+                        }
                     }
                 }
             }
@@ -481,6 +495,14 @@ fun AdminManagementScreen(
                                 modifier = Modifier.testTag("filter_date_${df.name.lowercase()}")
                             )
                         }
+                        if (deletedAdmins.isNotEmpty()) {
+                            FilterChip(
+                                selected = showDeleted,
+                                onClick = { showDeleted = !showDeleted; currentPage = 0 },
+                                label = { Text("Deleted (${deletedAdmins.size})") },
+                                modifier = Modifier.testTag("filter_show_deleted")
+                            )
+                        }
                     }
                 }
             }
@@ -490,18 +512,40 @@ fun AdminManagementScreen(
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().testTag("admin_empty_state")
                     ) {
-                        Text(
-                            text = "No normal admin accounts match the current filters.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(14.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (standardAdminAccounts.isEmpty()) {
+                                    "No other admins yet. Tap 'Add User / Admin' to create one under biswo.py."
+                                } else {
+                                    "No normal admin accounts match the current filters."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (hasActiveFilters) {
+                                TextButton(
+                                    onClick = {
+                                        searchQuery = ""
+                                        statusFilter = null
+                                        permissionFilter = null
+                                        dateFilter = AdminDateFilter.ALL
+                                        currentPage = 0
+                                    },
+                                    modifier = Modifier.height(48.dp).testTag("clear_admin_filters_button")
+                                ) {
+                                    Text("Clear Filters")
+                                }
+                            }
+                        }
                     }
                 }
             } else {
-                items(pagedAdmins, key = { "admin_${it.accountKey.ifBlank { it.id }}" }) { account ->
+                items(pagedAdmins, key = { "admin_${it.accountKey.ifBlank { it.id }.ifBlank { it.username }}" }) { account ->
                     AdminAccountCard(
                         account = account,
                         currentAdmin = currentAdmin,
@@ -760,6 +804,9 @@ private fun AdminAccountCard(
                     bg = MaterialTheme.colorScheme.surfaceVariant,
                     fg = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (account.isSoftDeleted) {
+                    StatusPill(label = "Deleted", bg = BerryCrimsonContainer, fg = BerryCrimson)
+                }
                 if (account.mustChangePassword) {
                     StatusPill(label = "Must Change Password", bg = HarvestAmberContainer, fg = HarvestAmber)
                 }
@@ -799,7 +846,7 @@ private fun AdminAccountCard(
                 color = MaterialTheme.colorScheme.primary
             )
 
-            if (canManageUsers && !isSelf && !isMasterTarget) {
+            if (canManageUsers && !isSelf && !isMasterTarget && !account.isSoftDeleted) {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
