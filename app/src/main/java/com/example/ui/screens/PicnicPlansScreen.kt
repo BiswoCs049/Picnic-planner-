@@ -346,8 +346,8 @@ private fun AddEditPicnicPlanDialog(
     var returnTime by remember { mutableStateOf(existing?.returnTime ?: "06:00 PM") }
     var startingLocation by remember { mutableStateOf(existing?.startingLocation ?: "") }
     var transport by remember { mutableStateOf(existing?.transportationDetails ?: "") }
-    var budgetText by remember { mutableStateOf(existing?.estimatedBudget?.toString() ?: "500") }
-    var contributionText by remember { mutableStateOf(existing?.perPersonContribution?.toString() ?: "40") }
+    var budgetText by remember { mutableStateOf(existing?.estimatedBudget?.toString() ?: "5000") }
+    var contributionText by remember { mutableStateOf(existing?.perPersonContribution?.toString() ?: "500") }
     var foodMenu by remember { mutableStateOf(existing?.foodMenu ?: "") }
     var activities by remember { mutableStateOf(existing?.activities ?: "") }
     var instructions by remember { mutableStateOf(existing?.specialInstructions ?: "") }
@@ -425,12 +425,17 @@ private fun AddEditPicnicPlanDialog(
                     OutlinedTextField(
                         value = contributionText,
                         onValueChange = { contributionText = it },
-                        label = { Text("Per Person") },
+                        label = { Text("Per Person (Def 500)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Text(
+                    text = "Default payment is 500 • Minimum payment is 300 • Any amount ≥ 300 allowed",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 ExposedDropdownMenuBox(
                     expanded = statusExpanded,
                     onExpandedChange = { statusExpanded = it }

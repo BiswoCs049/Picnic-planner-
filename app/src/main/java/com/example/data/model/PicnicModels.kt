@@ -278,7 +278,7 @@ data class PicnicPlan(
     val startingLocation: String = "",
     val transportationDetails: String = "",
     val estimatedBudget: Double = 0.0,
-    val perPersonContribution: Double = 0.0,
+    val perPersonContribution: Double = PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT,
     val foodMenu: String = "",
     val activities: String = "",
     val specialInstructions: String = "",
@@ -462,6 +462,8 @@ object PicnicFinancialMath {
     const val MASTER_SUPER_ADMIN_USERNAME = "biswo.py"
     const val MASTER_SUPER_ADMIN_ALIAS = "biswo1234"
     const val MASTER_AUTH_KEY = "123456"
+    const val DEFAULT_CONTRIBUTION_AMOUNT = 500.0
+    const val MIN_PAYMENT_AMOUNT = 300.0
 
     fun isMasterSuperAdminEmail(email: String?): Boolean =
         email.orEmpty().trim().equals(MASTER_SUPER_ADMIN_EMAIL, ignoreCase = true)
@@ -509,20 +511,21 @@ object PicnicFinancialMath {
         }
     }
 
+    fun validatePaymentAmount(amount: Double): Double {
+        val cleanAmount = roundCents(amount)
+        require(cleanAmount >= MIN_PAYMENT_AMOUNT) {
+            "Minimum payment amount is ${MIN_PAYMENT_AMOUNT.toInt()}. Default is ${DEFAULT_CONTRIBUTION_AMOUNT.toInt()}, and any amount of ${MIN_PAYMENT_AMOUNT.toInt()} or more is allowed."
+        }
+        return cleanAmount
+    }
+
     fun applyNewPayment(
         payable: Double,
         currentPaid: Double,
         paymentAmount: Double,
         overpaymentAuthorized: Boolean
     ): RecalculatedRegistration {
-        val cleanAmount = roundCents(paymentAmount)
-        require(cleanAmount > 0.0) { "Payment amount must be greater than zero." }
-        val currentRemaining = max(0.0, roundCents(payable - currentPaid))
-        if (cleanAmount > currentRemaining + 0.009 && !overpaymentAuthorized) {
-            throw IllegalArgumentException(
-                "Payment ($cleanAmount) exceeds remaining balance ($currentRemaining). Authorize overpayment to proceed."
-            )
-        }
+        val cleanAmount = validatePaymentAmount(paymentAmount)
         val newPaid = roundCents(currentPaid + cleanAmount)
         val newRemaining = max(0.0, roundCents(payable - newPaid))
         return RecalculatedRegistration(
@@ -540,15 +543,8 @@ object PicnicFinancialMath {
         newAmount: Double,
         overpaymentAuthorized: Boolean
     ): RecalculatedRegistration {
-        val cleanAmount = roundCents(newAmount)
-        require(cleanAmount > 0.0) { "Payment amount must be greater than zero." }
+        val cleanAmount = validatePaymentAmount(newAmount)
         val paidWithoutOld = max(0.0, roundCents(currentPaid - oldAmount))
-        val maxAllowed = max(0.0, roundCents(payable - paidWithoutOld))
-        if (cleanAmount > maxAllowed + 0.009 && !overpaymentAuthorized) {
-            throw IllegalArgumentException(
-                "Updated amount ($cleanAmount) exceeds balance ($maxAllowed). Authorize overpayment to proceed."
-            )
-        }
         val newPaid = roundCents(paidWithoutOld + cleanAmount)
         val newRemaining = max(0.0, roundCents(payable - newPaid))
         return RecalculatedRegistration(

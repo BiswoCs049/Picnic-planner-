@@ -67,81 +67,98 @@ class PicnicDomainUnitTest {
     }
 
     @Test
-    fun `applyNewPayment supports partial full and prevents invalid or unauthorized overpayment`() {
+    fun `applyNewPayment enforces min 300 default 500 and allows any higher amount`() {
+        assertEquals(500.0, PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT, 0.001)
+        assertEquals(300.0, PicnicFinancialMath.MIN_PAYMENT_AMOUNT, 0.001)
+        assertEquals(500.0, PicnicPlan().perPersonContribution, 0.001)
+
         val partial = PicnicFinancialMath.applyNewPayment(
-            payable = 100.0,
+            payable = 500.0,
             currentPaid = 0.0,
-            paymentAmount = 40.0,
+            paymentAmount = 300.0,
             overpaymentAuthorized = false
         )
-        assertEquals(40.0, partial.amountPaid, 0.001)
-        assertEquals(60.0, partial.remainingBalance, 0.001)
+        assertEquals(300.0, partial.amountPaid, 0.001)
+        assertEquals(200.0, partial.remainingBalance, 0.001)
         assertEquals(PaymentStatus.PARTIAL, partial.paymentStatus)
 
-        val full = PicnicFinancialMath.applyNewPayment(
-            payable = 100.0,
-            currentPaid = 40.0,
-            paymentAmount = 60.0,
+        val fullDefault = PicnicFinancialMath.applyNewPayment(
+            payable = 500.0,
+            currentPaid = 0.0,
+            paymentAmount = 500.0,
             overpaymentAuthorized = false
         )
-        assertEquals(100.0, full.amountPaid, 0.001)
-        assertEquals(0.0, full.remainingBalance, 0.001)
-        assertEquals(PaymentStatus.PAID, full.paymentStatus)
+        assertEquals(500.0, fullDefault.amountPaid, 0.001)
+        assertEquals(0.0, fullDefault.remainingBalance, 0.001)
+        assertEquals(PaymentStatus.PAID, fullDefault.paymentStatus)
 
+        // Strict minimum < 300 rejected
         assertThrows(IllegalArgumentException::class.java) {
-            PicnicFinancialMath.applyNewPayment(100.0, 40.0, -5.0, false)
+            PicnicFinancialMath.applyNewPayment(500.0, 0.0, -5.0, false)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            PicnicFinancialMath.applyNewPayment(100.0, 40.0, 0.0, false)
+            PicnicFinancialMath.applyNewPayment(500.0, 0.0, 0.0, false)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            PicnicFinancialMath.applyNewPayment(100.0, 40.0, 75.0, false)
+            PicnicFinancialMath.applyNewPayment(500.0, 0.0, 299.99, true)
         }
 
-        val authorizedOver = PicnicFinancialMath.applyNewPayment(
-            payable = 100.0,
-            currentPaid = 40.0,
-            paymentAmount = 75.0,
-            overpaymentAuthorized = true
+        // Any amount >= 300 allowed even without explicit overpayment flag
+        val higherAmount = PicnicFinancialMath.applyNewPayment(
+            payable = 500.0,
+            currentPaid = 300.0,
+            paymentAmount = 1200.0,
+            overpaymentAuthorized = false
         )
-        assertEquals(115.0, authorizedOver.amountPaid, 0.001)
-        assertEquals(0.0, authorizedOver.remainingBalance, 0.001)
-        assertEquals(PaymentStatus.PAID, authorizedOver.paymentStatus)
+        assertEquals(1500.0, higherAmount.amountPaid, 0.001)
+        assertEquals(0.0, higherAmount.remainingBalance, 0.001)
+        assertEquals(PaymentStatus.PAID, higherAmount.paymentStatus)
     }
 
     @Test
     fun `applyEditedPayment and applyDeletedPayment recalculate registration balances accurately`() {
         val editedDown = PicnicFinancialMath.applyEditedPayment(
-            payable = 100.0,
-            currentPaid = 100.0,
-            oldAmount = 60.0,
-            newAmount = 30.0,
+            payable = 1000.0,
+            currentPaid = 1000.0,
+            oldAmount = 600.0,
+            newAmount = 300.0,
             overpaymentAuthorized = false
         )
-        assertEquals(70.0, editedDown.amountPaid, 0.001)
-        assertEquals(30.0, editedDown.remainingBalance, 0.001)
+        assertEquals(700.0, editedDown.amountPaid, 0.001)
+        assertEquals(300.0, editedDown.remainingBalance, 0.001)
         assertEquals(PaymentStatus.PARTIAL, editedDown.paymentStatus)
 
         assertThrows(IllegalArgumentException::class.java) {
-            PicnicFinancialMath.applyEditedPayment(100.0, 70.0, 30.0, 80.0, false)
+            PicnicFinancialMath.applyEditedPayment(1000.0, 700.0, 300.0, 250.0, false)
         }
 
-        val deletedOne = PicnicFinancialMath.applyDeletedPayment(
-            payable = 100.0,
-            currentPaid = 70.0,
-            deletedAmount = 40.0
+        val editedAbove = PicnicFinancialMath.applyEditedPayment(
+            payable = 500.0,
+            currentPaid = 500.0,
+            oldAmount = 500.0,
+            newAmount = 850.0,
+            overpaymentAuthorized = false
         )
-        assertEquals(30.0, deletedOne.amountPaid, 0.001)
-        assertEquals(70.0, deletedOne.remainingBalance, 0.001)
+        assertEquals(850.0, editedAbove.amountPaid, 0.001)
+        assertEquals(0.0, editedAbove.remainingBalance, 0.001)
+        assertEquals(PaymentStatus.PAID, editedAbove.paymentStatus)
+
+        val deletedOne = PicnicFinancialMath.applyDeletedPayment(
+            payable = 500.0,
+            currentPaid = 500.0,
+            deletedAmount = 300.0
+        )
+        assertEquals(200.0, deletedOne.amountPaid, 0.001)
+        assertEquals(300.0, deletedOne.remainingBalance, 0.001)
         assertEquals(PaymentStatus.PARTIAL, deletedOne.paymentStatus)
 
         val deletedAll = PicnicFinancialMath.applyDeletedPayment(
-            payable = 100.0,
-            currentPaid = 30.0,
-            deletedAmount = 30.0
+            payable = 500.0,
+            currentPaid = 300.0,
+            deletedAmount = 300.0
         )
         assertEquals(0.0, deletedAll.amountPaid, 0.001)
-        assertEquals(100.0, deletedAll.remainingBalance, 0.001)
+        assertEquals(500.0, deletedAll.remainingBalance, 0.001)
         assertEquals(PaymentStatus.PENDING, deletedAll.paymentStatus)
     }
 
@@ -270,22 +287,22 @@ class PicnicDomainUnitTest {
             picnicPlanId = "plan1",
             participantId = "p2",
             participantName = "Marcus",
-            amountPayable = 100.0,
-            amountPaid = 25.0,
-            remainingBalance = 75.0,
+            amountPayable = 1000.0,
+            amountPaid = 300.0,
+            remainingBalance = 700.0,
             paymentStatus = PaymentStatus.PARTIAL.name,
             attendanceStatus = AttendanceStatus.CONFIRMED.name,
             active = true
         )
-        val settledViaSlider = 50.0
+        val settledViaSlider = 500.0
         val recalculated = PicnicFinancialMath.applyNewPayment(
             payable = regBefore.amountPayable,
             currentPaid = regBefore.amountPaid,
             paymentAmount = settledViaSlider,
             overpaymentAuthorized = false
         )
-        assertEquals(75.0, recalculated.amountPaid, 0.001)
-        assertEquals(25.0, recalculated.remainingBalance, 0.001)
+        assertEquals(800.0, recalculated.amountPaid, 0.001)
+        assertEquals(200.0, recalculated.remainingBalance, 0.001)
         assertEquals(PaymentStatus.PARTIAL, recalculated.paymentStatus)
 
         val regAfter = regBefore.copy(
@@ -294,11 +311,11 @@ class PicnicDomainUnitTest {
             paymentStatus = recalculated.paymentStatus.name
         )
         val paymentsAfter = listOf(
-            Payment(id = "pay_init", picnicPlanId = "plan1", participantId = "p2", amount = 25.0, voided = false),
+            Payment(id = "pay_init", picnicPlanId = "plan1", participantId = "p2", amount = 300.0, voided = false),
             Payment(id = "pay_slider", picnicPlanId = "plan1", participantId = "p2", amount = settledViaSlider, voided = false)
         )
         val expenses = listOf(
-            Expense(id = "exp1", picnicPlanId = "plan1", category = ExpenseCategory.FOOD_AND_GROCERIES.name, amount = 30.0)
+            Expense(id = "exp1", picnicPlanId = "plan1", category = ExpenseCategory.FOOD_AND_GROCERIES.name, amount = 250.0)
         )
         val stateAfter = computeWorkspaceState(
             settings = SharedAuthSettings(workspaceName = "Club", currencySymbol = "$"),
@@ -310,10 +327,10 @@ class PicnicDomainUnitTest {
             admins = emptyList(),
             logs = emptyList()
         )
-        assertEquals(75.0, stateAfter.dashboard.totalCollected, 0.001)
-        assertEquals(25.0, stateAfter.dashboard.totalPending, 0.001)
-        assertEquals(30.0, stateAfter.dashboard.totalExpenses, 0.001)
-        assertEquals(45.0, stateAfter.dashboard.remainingBalance, 0.001)
+        assertEquals(800.0, stateAfter.dashboard.totalCollected, 0.001)
+        assertEquals(200.0, stateAfter.dashboard.totalPending, 0.001)
+        assertEquals(250.0, stateAfter.dashboard.totalExpenses, 0.001)
+        assertEquals(550.0, stateAfter.dashboard.remainingBalance, 0.001)
     }
 
     @Test

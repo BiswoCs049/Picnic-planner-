@@ -485,6 +485,7 @@ service cloud.firestore {
       allow create: if hasPermission('manage_payments') &&
                        isValidId(paymentId) &&
                        isValidPayment(incoming()) &&
+                       incoming().amount >= 300 &&
                        incoming().recordedByUid == request.auth.uid &&
                        incoming().keys().hasAll(['transactionCode', 'picnicPlanId', 'picnicPlanName', 'participantId', 'participantName', 'registrationId', 'amount', 'paymentDate', 'method', 'reference', 'description', 'overpaymentAuthorized', 'recordedByUid', 'recordedByUsername', 'voided', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['transactionCode', 'picnicPlanId', 'picnicPlanName', 'participantId', 'participantName', 'registrationId', 'amount', 'paymentDate', 'method', 'reference', 'description', 'overpaymentAuthorized', 'recordedByUid', 'recordedByUsername', 'voided', 'createdAt', 'updatedAt']) &&
@@ -492,6 +493,7 @@ service cloud.firestore {
       allow update: if hasPermission('manage_payments') &&
                        isValidId(paymentId) &&
                        isValidPayment(incoming()) &&
+                       (incoming().amount == existing().amount || incoming().amount >= 300) &&
                        incoming().transactionCode == existing().transactionCode &&
                        incoming().picnicPlanId == existing().picnicPlanId &&
                        incoming().participantId == existing().participantId &&

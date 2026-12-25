@@ -267,7 +267,7 @@ class PicnicScreensRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        // Search filter & Payment Confirmation Slider on People card
+        // Search filter & Payment Confirmation on People card defaults to 500
         composeRule.onNodeWithTag("participant_search_input").performTextInput("Marcus")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("participant_card_p2").assertIsDisplayed()
@@ -276,7 +276,7 @@ class PicnicScreensRobolectricTest {
         composeRule.onNodeWithTag("settle_payment_slider").assertIsDisplayed()
         composeRule.onNodeWithTag("confirm_settle_slider_button").performClick()
         composeRule.waitForIdle()
-        assertEquals(35.0, settledAmount ?: 0.0, 0.001)
+        assertEquals(500.0, settledAmount ?: 0.0, 0.001)
 
         // Add person with duplicate warning check then valid unique name
         composeRule.onNodeWithTag("add_participant_button").performClick()
@@ -303,7 +303,7 @@ class PicnicScreensRobolectricTest {
     }
 
     @Test
-    fun `payments screen blocks unauthorized overpayment and records valid payment and opens receipt`() {
+    fun `payments screen blocks below 300 allows any amount at least 300 and opens receipt`() {
         var recordedAmount: Double? = null
         var receiptRequested: Payment? = null
         val state = sampleWorkspaceState()
@@ -328,22 +328,22 @@ class PicnicScreensRobolectricTest {
         composeRule.waitForIdle()
         assertEquals("TXN-20261205-A101", receiptRequested?.transactionCode)
 
-        // Scroll back to record payment button & test overpayment guard
+        // Scroll back to record payment button & verify min 300 / default 500 / flexible higher amount
         composeRule.onNodeWithTag("payments_list").performScrollToNode(hasTestTag("record_payment_button"))
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("record_payment_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("payment_amount_input").performTextClearance()
-        composeRule.onNodeWithTag("payment_amount_input").performTextInput("500")
+        composeRule.onNodeWithTag("payment_amount_input").performTextInput("250")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("save_payment_button").assertIsNotEnabled()
 
         composeRule.onNodeWithTag("payment_amount_input").performTextClearance()
-        composeRule.onNodeWithTag("payment_amount_input").performTextInput("20")
+        composeRule.onNodeWithTag("payment_amount_input").performTextInput("1000")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("save_payment_button").assertIsEnabled().performClick()
         composeRule.waitForIdle()
-        assertEquals(20.0, recordedAmount ?: 0.0, 0.001)
+        assertEquals(1000.0, recordedAmount ?: 0.0, 0.001)
     }
 
     @Test

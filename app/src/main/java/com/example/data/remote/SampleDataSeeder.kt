@@ -36,8 +36,8 @@ object SampleDataSeeder {
                     "returnTime" to "06:30 PM",
                     "startingLocation" to "Meadow Club Central Gate",
                     "transportationDetails" to "28-seater AC Coach (Greenline Travels)",
-                    "estimatedBudget" to 950.0,
-                    "perPersonContribution" to 60.0,
+                    "estimatedBudget" to 5000.0,
+                    "perPersonContribution" to 500.0,
                     "foodMenu" to "Herb grilled sandwiches, fresh berry bowls, pasta salad, iced mint lemonade",
                     "activities" to "Paddle boating, nature photography walk, acoustic bonfire, lawn relay",
                     "specialInstructions" to "Carry reusable water bottles, sun hats, and light jackets for evening breeze.",
@@ -61,8 +61,8 @@ object SampleDataSeeder {
                     "returnTime" to "05:30 PM",
                     "startingLocation" to "North Valley Plaza",
                     "transportationDetails" to "Carpool convoy (4 SUVs)",
-                    "estimatedBudget" to 480.0,
-                    "perPersonContribution" to 45.0,
+                    "estimatedBudget" to 3000.0,
+                    "perPersonContribution" to 500.0,
                     "foodMenu" to "Wood-fired flatbreads, roasted squash soup, apple cider, honey cakes",
                     "activities" to "Orchard picking, ridge hike, sunset tea circle",
                     "specialInstructions" to "Wear trail shoes for the orchard ridge path.",
@@ -113,13 +113,13 @@ object SampleDataSeeder {
                 val status: PaymentStatus
             )
             val regs = listOf(
-                SeedReg("sample_reg_1", plan1Id, "Emerald Lake Summer Retreat", people[0], 60.0, 60.0, PaymentStatus.PAID),
-                SeedReg("sample_reg_2", plan1Id, "Emerald Lake Summer Retreat", people[1], 60.0, 35.0, PaymentStatus.PARTIAL),
-                SeedReg("sample_reg_3", plan1Id, "Emerald Lake Summer Retreat", people[2], 60.0, 60.0, PaymentStatus.PAID),
-                SeedReg("sample_reg_4", plan1Id, "Emerald Lake Summer Retreat", people[3], 60.0, 0.0, PaymentStatus.PENDING),
-                SeedReg("sample_reg_5", plan1Id, "Emerald Lake Summer Retreat", people[4], 60.0, 25.0, PaymentStatus.PARTIAL),
-                SeedReg("sample_reg_6", plan2Id, "Pine Ridge Autumn Harvest", people[0], 45.0, 45.0, PaymentStatus.PAID),
-                SeedReg("sample_reg_7", plan2Id, "Pine Ridge Autumn Harvest", people[1], 45.0, 45.0, PaymentStatus.PAID)
+                SeedReg("sample_reg_1", plan1Id, "Emerald Lake Summer Retreat", people[0], 500.0, 500.0, PaymentStatus.PAID),
+                SeedReg("sample_reg_2", plan1Id, "Emerald Lake Summer Retreat", people[1], 500.0, 350.0, PaymentStatus.PARTIAL),
+                SeedReg("sample_reg_3", plan1Id, "Emerald Lake Summer Retreat", people[2], 500.0, 750.0, PaymentStatus.PAID),
+                SeedReg("sample_reg_4", plan1Id, "Emerald Lake Summer Retreat", people[3], 500.0, 0.0, PaymentStatus.PENDING),
+                SeedReg("sample_reg_5", plan1Id, "Emerald Lake Summer Retreat", people[4], 500.0, 300.0, PaymentStatus.PARTIAL),
+                SeedReg("sample_reg_6", plan2Id, "Pine Ridge Autumn Harvest", people[0], 500.0, 500.0, PaymentStatus.PAID),
+                SeedReg("sample_reg_7", plan2Id, "Pine Ridge Autumn Harvest", people[1], 500.0, 500.0, PaymentStatus.PAID)
             )
 
             regs.forEach { r ->
@@ -146,12 +146,12 @@ object SampleDataSeeder {
 
             data class SeedPay(val id: String, val code: String, val reg: SeedReg, val amt: Double, val date: String, val method: PaymentMethod, val ref: String)
             val payments = listOf(
-                SeedPay("sample_pay_1", "TXN-20261206-A101", regs[0], 60.0, "2026-12-06", PaymentMethod.UPI, "UPI-882341"),
-                SeedPay("sample_pay_2", "TXN-20261207-B204", regs[1], 35.0, "2026-12-07", PaymentMethod.CASH, ""),
-                SeedPay("sample_pay_3", "TXN-20261208-C309", regs[2], 60.0, "2026-12-08", PaymentMethod.BANK_TRANSFER, "NEFT-44210"),
-                SeedPay("sample_pay_4", "TXN-20261210-D412", regs[4], 25.0, "2026-12-10", PaymentMethod.UPI, "UPI-774102"),
-                SeedPay("sample_pay_5", "TXN-20261110-E515", regs[5], 45.0, "2026-11-10", PaymentMethod.CASH, ""),
-                SeedPay("sample_pay_6", "TXN-20261111-F618", regs[6], 45.0, "2026-11-11", PaymentMethod.UPI, "UPI-331094")
+                SeedPay("sample_pay_1", "TXN-20261206-A101", regs[0], 500.0, "2026-12-06", PaymentMethod.UPI, "UPI-882341"),
+                SeedPay("sample_pay_2", "TXN-20261207-B204", regs[1], 350.0, "2026-12-07", PaymentMethod.CASH, ""),
+                SeedPay("sample_pay_3", "TXN-20261208-C309", regs[2], 750.0, "2026-12-08", PaymentMethod.BANK_TRANSFER, "NEFT-44210"),
+                SeedPay("sample_pay_4", "TXN-20261210-D412", regs[4], 300.0, "2026-12-10", PaymentMethod.UPI, "UPI-774102"),
+                SeedPay("sample_pay_5", "TXN-20261110-E515", regs[5], 500.0, "2026-11-10", PaymentMethod.CASH, ""),
+                SeedPay("sample_pay_6", "TXN-20261111-F618", regs[6], 500.0, "2026-11-11", PaymentMethod.UPI, "UPI-331094")
             )
 
             payments.forEach { p ->
@@ -168,8 +168,8 @@ object SampleDataSeeder {
                         "paymentDate" to p.date,
                         "method" to p.method.name,
                         "reference" to p.ref,
-                        "description" to "Picnic contribution payment",
-                        "overpaymentAuthorized" to false,
+                        "description" to if (p.amt > p.reg.payable) "Picnic contribution + extra support" else "Picnic contribution payment",
+                        "overpaymentAuthorized" to (p.amt > p.reg.payable),
                         "recordedByUid" to uid,
                         "recordedByUsername" to admin.username,
                         "voided" to false,

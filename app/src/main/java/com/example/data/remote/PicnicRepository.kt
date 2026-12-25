@@ -471,8 +471,10 @@ class PicnicRepository(
                 )
 
                 if (paid > 0.0) {
+                    PicnicFinancialMath.validatePaymentAmount(paid)
                     val payId = UUID.randomUUID().toString()
                     val txnCode = "TXN-" + System.currentTimeMillis().toString().takeLast(8) + "-" + (100..999).random()
+                    val extraContribution = paid > payable + 0.009
                     batch.set(
                         db.collection("payments").document(payId),
                         mapOf(
@@ -486,8 +488,8 @@ class PicnicRepository(
                             "paymentDate" to cleanDate,
                             "method" to paymentMethod.name,
                             "reference" to paymentReference.trim(),
-                            "description" to "Payment on enrollment",
-                            "overpaymentAuthorized" to false,
+                            "description" to if (extraContribution) "Payment on enrollment (includes extra contribution)" else "Payment on enrollment",
+                            "overpaymentAuthorized" to extraContribution,
                             "recordedByUid" to uid,
                             "recordedByUsername" to admin.username,
                             "voided" to false,
@@ -930,8 +932,7 @@ class PicnicRepository(
         return try {
             val uid = requireUserId()
             requirePermission(admin, AdminPermission.MANAGE_PAYMENTS)
-            val cleanAmount = roundCents(amount)
-            require(cleanAmount > 0.0) { "Payment amount must be greater than zero." }
+            val cleanAmount = PicnicFinancialMath.validatePaymentAmount(amount)
             val cleanDate = paymentDate.trim().ifBlank { todayString() }
             val txnCode = generateTxnCode()
 
@@ -939,16 +940,22 @@ class PicnicRepository(
             val payRef = db.collection("payments").document(paymentId)
             val logRef = db.collection("activity_logs").document(UUID.randomUUID().toString())
 
+            var persistedOverpaymentAuth = overpaymentAuthorized
             db.runTransaction { tx ->
                 val regSnap = tx.get(regRef)
                 if (!regSnap.exists()) throw IllegalStateException("Participant registration not found.")
                 val payable = regSnap.getDouble("amountPayable") ?: 0.0
                 val currentPaid = regSnap.getDouble("amountPaid") ?: 0.0
+                val remainingBefore = max(0.0, roundCents(payable - currentPaid))
+                val extraContribution = cleanAmount > remainingBefore + 0.009
+                val resolvedOverpaymentAuth = overpaymentAuthorized || extraContribution
+                persistedOverpaymentAuth = resolvedOverpaymentAuth
+
                 val updated = PicnicFinancialMath.applyNewPayment(
                     payable = payable,
                     currentPaid = currentPaid,
                     paymentAmount = cleanAmount,
-                    overpaymentAuthorized = overpaymentAuthorized
+                    overpaymentAuthorized = resolvedOverpaymentAuth
                 )
                 val newPaid = updated.amountPaid
                 val newRemaining = updated.remainingBalance
@@ -968,7 +975,7 @@ class PicnicRepository(
                         "method" to method.name,
                         "reference" to reference.trim(),
                         "description" to description.trim(),
-                        "overpaymentAuthorized" to overpaymentAuthorized,
+                        "overpaymentAuthorized" to resolvedOverpaymentAuth,
                         "recordedByUid" to uid,
                         "recordedByUsername" to admin.username,
                         "voided" to false,
@@ -1013,7 +1020,7 @@ class PicnicRepository(
                     method = method.name,
                     reference = reference.trim(),
                     description = description.trim(),
-                    overpaymentAuthorized = overpaymentAuthorized,
+                    overpaymentAuthorized = persistedOverpaymentAuth,
                     recordedByUid = uid,
                     recordedByUsername = admin.username,
                     voided = false
@@ -1041,8 +1048,7 @@ class PicnicRepository(
         return try {
             val uid = requireUserId()
             requirePermission(admin, AdminPermission.MANAGE_PAYMENTS)
-            val cleanAmount = roundCents(newAmount)
-            require(cleanAmount > 0.0) { "Payment amount must be greater than zero." }
+            val cleanAmount = PicnicFinancialMath.validatePaymentAmount(newAmount)
             val payRef = db.collection("payments").document(existingPayment.id)
             val regRef = db.collection("picnic_participants").document(existingPayment.registrationId)
             val logRef = db.collection("activity_logs").document(UUID.randomUUID().toString())
@@ -1053,12 +1059,15 @@ class PicnicRepository(
                 val oldAmount = paySnap.getDouble("amount") ?: existingPayment.amount
                 val payable = regSnap.getDouble("amountPayable") ?: 0.0
                 val currentPaid = regSnap.getDouble("amountPaid") ?: 0.0
+                val paidWithoutOld = max(0.0, roundCents(currentPaid - oldAmount))
+                val maxBeforeExtra = max(0.0, roundCents(payable - paidWithoutOld))
+                val resolvedOverpaymentAuth = overpaymentAuthorized || (cleanAmount > maxBeforeExtra + 0.009)
                 val updated = PicnicFinancialMath.applyEditedPayment(
                     payable = payable,
                     currentPaid = currentPaid,
                     oldAmount = oldAmount,
                     newAmount = cleanAmount,
-                    overpaymentAuthorized = overpaymentAuthorized
+                    overpaymentAuthorized = resolvedOverpaymentAuth
                 )
                 val newPaid = updated.amountPaid
                 val newRemaining = updated.remainingBalance
@@ -1072,7 +1081,7 @@ class PicnicRepository(
                         "method" to newMethod.name,
                         "reference" to newReference.trim(),
                         "description" to newDescription.trim(),
-                        "overpaymentAuthorized" to overpaymentAuthorized,
+                        "overpaymentAuthorized" to resolvedOverpaymentAuth,
                         "recordedByUid" to uid,
                         "recordedByUsername" to admin.username,
                         "updatedAt" to FieldValue.serverTimestamp()

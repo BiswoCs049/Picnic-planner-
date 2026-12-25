@@ -1,4 +1,4 @@
-name: Build APK & Publish Download Portal
+name: Build APK & Publish Download Link
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-prepare:
+  build-and-publish-release:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -53,14 +53,32 @@ jobs:
           name: PicnicPlanner-APK
           path: public/PicnicPlanner.apk
 
+      - name: Publish direct APK download on Latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Picnic Planner Latest APK
+          body: |
+            ### Direct Android Download
+            Tap **`PicnicPlanner.apk`** below or use this permanent direct link:
+            https://github.com/${{ github.repository }}/releases/latest/download/PicnicPlanner.apk
+          files: public/PicnicPlanner.apk
+          make_latest: "true"
+
+      - name: Write direct download link to job summary
+        run: |
+          echo "### Direct APK Download Link" >> "$GITHUB_STEP_SUMMARY"
+          echo "- https://github.com/${{ github.repository }}/releases/latest/download/PicnicPlanner.apk" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload GitHub Pages bundle
         uses: actions/upload-pages-artifact@v3
         with:
           path: public
 
   deploy-pages:
-    needs: build-and-prepare
+    needs: build-and-publish-release
     runs-on: ubuntu-latest
+    continue-on-error: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

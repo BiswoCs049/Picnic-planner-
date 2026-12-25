@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -440,14 +441,21 @@ private fun SettlePaymentSliderDialog(
     }
     val reg = selectedReg
     val maxDue = reg?.remainingBalance?.coerceAtLeast(0.0) ?: 0.0
-    var amountInputText by remember(reg?.id, maxDue) {
-        mutableStateOf(if (maxDue > 0.0) String.format(java.util.Locale.US, "%.2f", maxDue).trimEnd('0').trimEnd('.') else "0")
+    val minAmount = PicnicFinancialMath.MIN_PAYMENT_AMOUNT
+    val minLabel = minAmount.toInt()
+    val defaultAmount = PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT
+    val defaultLabel = defaultAmount.toInt()
+    val quickAmounts = remember { listOf(300, 500, 750, 1000, 1500) }
+
+    var amountInputText by remember(reg?.id) {
+        mutableStateOf(defaultLabel.toString())
     }
     val enteredAmount = amountInputText.toDoubleOrNull() ?: 0.0
-    val settledAmount = PicnicFinancialMath.roundCents(enteredAmount.coerceIn(0.0, maxDue))
-    val balanceAfter = PicnicFinancialMath.roundCents((maxDue - (if (enteredAmount <= maxDue) enteredAmount else maxDue)).coerceAtLeast(0.0))
-    val isOverMax = enteredAmount > maxDue + 0.009
-    val isZeroOrNegative = enteredAmount <= 0.009
+    val settledAmount = PicnicFinancialMath.roundCents(enteredAmount)
+    val isBelowMin = enteredAmount < minAmount
+    val isExtraContribution = !isBelowMin && enteredAmount > maxDue + 0.009
+    val extraAmount = (enteredAmount - maxDue).coerceAtLeast(0.0)
+    val balanceAfter = PicnicFinancialMath.roundCents((maxDue - enteredAmount.coerceAtLeast(0.0)).coerceAtLeast(0.0))
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -458,14 +466,18 @@ private fun SettlePaymentSliderDialog(
             if (reg == null || maxDue <= 0.009) {
                 Text("No outstanding balance remaining to settle.", style = MaterialTheme.typography.bodyMedium)
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     if (unpaidRegistrations.size > 1) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(unpaidRegistrations, key = { it.id }) { candidate ->
                                 FilterChip(
                                     selected = candidate.id == reg.id,
                                     onClick = { selectedReg = candidate },
-                                    label = { Text("${candidate.picnicPlanName} (${ReportExporter.formatMoney(currency, candidate.remainingBalance)})") }
+                                    label = { Text("${candidate.picnicPlanName} (${ReportExporter.formatMoney(currency, candidate.remainingBalance)})") },
+                                    modifier = Modifier.heightIn(min = 48.dp)
                                 )
                             }
                         }
@@ -478,7 +490,7 @@ private fun SettlePaymentSliderDialog(
                     }
 
                     Surface(
-                        color = MeadowEmeraldContainer,
+                        color = if (isBelowMin && amountInputText.isNotBlank()) HarvestAmberContainer else MeadowEmeraldContainer,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -490,17 +502,21 @@ private fun SettlePaymentSliderDialog(
                             Text(
                                 text = "Settling & Adding to Gross",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MeadowEmerald
+                                color = if (isBelowMin && amountInputText.isNotBlank()) HarvestAmber else MeadowEmerald
                             )
                             Text(
-                                text = ReportExporter.formatMoney(currency, if (isOverMax) maxDue else enteredAmount.coerceAtLeast(0.0)),
+                                text = ReportExporter.formatMoney(currency, enteredAmount.coerceAtLeast(0.0)),
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MeadowEmerald,
+                                color = if (isBelowMin && amountInputText.isNotBlank()) HarvestAmber else MeadowEmerald,
                                 modifier = Modifier.testTag("settle_amount_display")
                             )
                             Text(
-                                text = "Balance after payment: ${ReportExporter.formatMoney(currency, balanceAfter)}",
+                                text = if (isExtraContribution) {
+                                    "Balance after: ${ReportExporter.formatMoney(currency, 0.0)} • Extra +${ReportExporter.formatMoney(currency, extraAmount)}"
+                                } else {
+                                    "Balance after payment: ${ReportExporter.formatMoney(currency, balanceAfter)}"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -513,15 +529,19 @@ private fun SettlePaymentSliderDialog(
                         label = { Text("Payment Amount ($currency)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
-                        isError = isOverMax || (amountInputText.isNotBlank() && isZeroOrNegative),
+                        isError = amountInputText.isNotBlank() && isBelowMin,
                         supportingText = {
-                            if (isOverMax) {
+                            if (isBelowMin) {
                                 Text(
-                                    "Cannot exceed outstanding balance (${ReportExporter.formatMoney(currency, maxDue)})",
+                                    "Minimum payment is ${ReportExporter.formatMoney(currency, minAmount)}. Default is ${ReportExporter.formatMoney(currency, defaultAmount)}.",
                                     color = adaptiveCrimsonColor()
                                 )
+                            } else if (isExtraContribution) {
+                                Text(
+                                    "Includes +${ReportExporter.formatMoney(currency, extraAmount)} extra contribution — allowed."
+                                )
                             } else {
-                                Text("Enter payment amount to record")
+                                Text("Default $currency$defaultLabel • Min $currency$minLabel • Any amount ≥ $currency$minLabel allowed")
                             }
                         },
                         modifier = Modifier
@@ -529,27 +549,32 @@ private fun SettlePaymentSliderDialog(
                             .testTag("settle_payment_slider")
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                amountInputText = String.format(java.util.Locale.US, "%.2f", maxDue).trimEnd('0').trimEnd('.')
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Full (${ReportExporter.formatMoney(currency, maxDue)})")
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(quickAmounts) { preset ->
+                            val label = when (preset) {
+                                minLabel -> "$currency$preset Min"
+                                defaultLabel -> "$currency$preset Default"
+                                else -> "$currency$preset"
+                            }
+                            FilterChip(
+                                selected = enteredAmount == preset.toDouble(),
+                                onClick = { amountInputText = preset.toString() },
+                                label = { Text(label) },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settle_quick_$preset")
+                            )
                         }
-                        if (maxDue >= 2.0) {
-                            val halfAmt = PicnicFinancialMath.roundCents(maxDue / 2.0)
-                            OutlinedButton(
-                                onClick = {
-                                    amountInputText = String.format(java.util.Locale.US, "%.2f", halfAmt).trimEnd('0').trimEnd('.')
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Half (${ReportExporter.formatMoney(currency, halfAmt)})")
+                        if (maxDue >= minAmount && quickAmounts.none { kotlin.math.abs(it - maxDue) < 0.01 }) {
+                            item {
+                                FilterChip(
+                                    selected = kotlin.math.abs(enteredAmount - maxDue) < 0.01,
+                                    onClick = {
+                                        amountInputText = String.format(java.util.Locale.US, "%.2f", maxDue).trimEnd('0').trimEnd('.')
+                                    },
+                                    label = { Text("Due (${ReportExporter.formatMoney(currency, maxDue)})") },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                )
                             }
                         }
                     }
@@ -559,16 +584,18 @@ private fun SettlePaymentSliderDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (reg != null && settledAmount > 0.009 && !isOverMax) {
+                    if (reg != null && !isBelowMin) {
                         onConfirmSettle(reg, settledAmount)
                     }
                 },
-                enabled = reg != null && settledAmount > 0.009 && !isOverMax,
+                enabled = reg != null && !isBelowMin,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MeadowActionGreen,
                     contentColor = androidx.compose.ui.graphics.Color.White
                 ),
-                modifier = Modifier.testTag("confirm_settle_slider_button")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("confirm_settle_slider_button")
             ) {
                 Text("Confirm & Settle")
             }
@@ -590,15 +617,21 @@ private fun AddEditParticipantDialog(
     onSaveEdit: (Participant) -> Unit
 ) {
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val defaultFeeText = PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT.toInt().toString()
+    val minAmount = PicnicFinancialMath.MIN_PAYMENT_AMOUNT
+    val minLabel = minAmount.toInt()
     var fullName by remember { mutableStateOf(existing?.fullName ?: "") }
     var attendanceStatus by remember { mutableStateOf(existing?.attendanceStatusEnum ?: com.example.data.model.AttendanceStatus.CONFIRMED) }
     var selectedPlan by remember { mutableStateOf(plans.firstOrNull()) }
-    var payableText by remember { mutableStateOf(plans.firstOrNull()?.perPersonContribution?.toString() ?: "0") }
+    var payableText by remember { mutableStateOf(plans.firstOrNull()?.perPersonContribution?.toString() ?: defaultFeeText) }
     var planExpanded by remember { mutableStateOf(false) }
 
     val isDuplicate = fullName.trim().length >= 2 && existingNames.contains(fullName.trim().lowercase())
-    var paidAmountText by remember { mutableStateOf(payableText) }
+    var confirmPayment by remember { mutableStateOf(false) }
+    var paidAmountText by remember { mutableStateOf(defaultFeeText) }
     val payable = payableText.toDoubleOrNull() ?: 0.0
+    val paidAmount = paidAmountText.toDoubleOrNull() ?: 0.0
+    val isPaidBelowMin = confirmPayment && paidAmount < minAmount
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -701,11 +734,6 @@ private fun AddEditParticipantDialog(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        var confirmPayment by remember { mutableStateOf(false) }
-                        LaunchedEffect(payableText) {
-                            if (confirmPayment) paidAmountText = payableText
-                        }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -715,11 +743,57 @@ private fun AddEditParticipantDialog(
                                 checked = confirmPayment,
                                 onCheckedChange = { checked ->
                                     confirmPayment = checked
-                                    if (checked) paidAmountText = payableText else paidAmountText = "0"
+                                    if (checked && (paidAmountText.toDoubleOrNull() ?: 0.0) < minAmount) {
+                                        val parsedPayable = payableText.toDoubleOrNull() ?: 0.0
+                                        paidAmountText = if (parsedPayable >= minAmount) {
+                                            if (parsedPayable % 1.0 == 0.0) parsedPayable.toInt().toString() else parsedPayable.toString()
+                                        } else {
+                                            defaultFeeText
+                                        }
+                                    }
                                 },
                                 modifier = Modifier.testTag("confirm_payment_checkbox")
                             )
-                            Text("Confirm & Mark as Paid", style = MaterialTheme.typography.bodyMedium)
+                            Text("Confirm & Record Payment Now", style = MaterialTheme.typography.bodyMedium)
+                        }
+
+                        if (confirmPayment) {
+                            OutlinedTextField(
+                                value = paidAmountText,
+                                onValueChange = { paidAmountText = it },
+                                label = { Text("Amount Paid Now *") },
+                                isError = isPaidBelowMin,
+                                supportingText = {
+                                    if (isPaidBelowMin) {
+                                        Text("Minimum payment is $minLabel. Default is $defaultFeeText.", color = adaptiveCrimsonColor())
+                                    } else {
+                                        Text("Default $defaultFeeText • Min $minLabel • Any amount ≥ $minLabel allowed")
+                                    }
+                                },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("add_participant_paid_amount_input")
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(listOf(300, 500, 750, 1000)) { preset ->
+                                    FilterChip(
+                                        selected = paidAmount == preset.toDouble(),
+                                        onClick = { paidAmountText = preset.toString() },
+                                        label = {
+                                            Text(
+                                                when (preset) {
+                                                    minLabel -> "$preset Min"
+                                                    PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT.toInt() -> "$preset Def"
+                                                    else -> "$preset"
+                                                }
+                                            )
+                                        },
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -729,7 +803,7 @@ private fun AddEditParticipantDialog(
             Button(
                 onClick = {
                     if (existing == null) {
-                        val confirmedPaid = paidAmountText.toDoubleOrNull() ?: 0.0
+                        val confirmedPaid = if (confirmPayment) paidAmount else 0.0
                         onSaveNew(
                             fullName,
                             "",
@@ -741,7 +815,7 @@ private fun AddEditParticipantDialog(
                             attendanceStatus,
                             confirmedPaid,
                             com.example.data.model.PaymentMethod.CASH,
-                            "Paid on registration"
+                            if (confirmPayment) "Paid on registration" else ""
                         )
                     } else {
                         onSaveEdit(
@@ -753,8 +827,10 @@ private fun AddEditParticipantDialog(
                     }
                 },
                 enabled = fullName.trim().length >= 2 &&
-                    (existing != null || selectedPlan == null || (payableText.toDoubleOrNull() ?: -1.0) >= 0.0),
-                modifier = Modifier.testTag("save_participant_button")
+                    (existing != null || selectedPlan == null || ((payableText.toDoubleOrNull() ?: -1.0) >= 0.0 && !isPaidBelowMin)),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("save_participant_button")
             ) {
                 Text(if (existing == null) "Add" else "Save")
             }
@@ -776,7 +852,7 @@ private fun BulkAddParticipantsDialog(
     var rawText by remember { mutableStateOf("") }
     var regDate by remember { mutableStateOf(today) }
     var selectedPlan by remember { mutableStateOf(plans.firstOrNull()) }
-    var payableText by remember { mutableStateOf(plans.firstOrNull()?.perPersonContribution?.toString() ?: "0") }
+    var payableText by remember { mutableStateOf(plans.firstOrNull()?.perPersonContribution?.toString() ?: PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT.toInt().toString()) }
     var planExpanded by remember { mutableStateOf(false) }
 
     val parsedEntries = remember(rawText) {
@@ -919,7 +995,7 @@ private fun ParticipantProfileDialog(
     val enrolledPlanIds = summary.registrations.map { it.picnicPlanId }.toSet()
     val availablePlans = allPlans.filter { it.id !in enrolledPlanIds }
     var selectedPlan by remember(availablePlans) { mutableStateOf(availablePlans.firstOrNull()) }
-    var payableText by remember(selectedPlan) { mutableStateOf(selectedPlan?.perPersonContribution?.toString() ?: "0") }
+    var payableText by remember(selectedPlan) { mutableStateOf(selectedPlan?.perPersonContribution?.toString() ?: PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT.toInt().toString()) }
     var planExpanded by remember { mutableStateOf(false) }
 
     var editingRegId by remember { mutableStateOf<String?>(null) }

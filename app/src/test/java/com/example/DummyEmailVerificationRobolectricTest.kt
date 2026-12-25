@@ -320,28 +320,28 @@ class DummyEmailVerificationRobolectricTest {
 
     @Test
     fun `dummy email admin executes full payment lifecycle recalculation and exports report`() {
-        // 1. Initial Partial -> Edit -> Delete -> Overpayment Authorized financial cycle
-        val afterPartial = PicnicFinancialMath.applyNewPayment(60.0, 0.0, 25.0, overpaymentAuthorized = false)
+        // 1. Initial Partial -> Edit -> Delete -> Higher Contribution financial cycle (min 300, default 500)
+        val afterPartial = PicnicFinancialMath.applyNewPayment(500.0, 0.0, 300.0, overpaymentAuthorized = false)
         assertEquals(PaymentStatus.PARTIAL, afterPartial.paymentStatus)
-        assertEquals(35.0, afterPartial.remainingBalance, 0.001)
+        assertEquals(200.0, afterPartial.remainingBalance, 0.001)
 
-        val afterEdit = PicnicFinancialMath.applyEditedPayment(60.0, 25.0, 25.0, 45.0, overpaymentAuthorized = false)
+        val afterEdit = PicnicFinancialMath.applyEditedPayment(500.0, 300.0, 300.0, 450.0, overpaymentAuthorized = false)
         assertEquals(PaymentStatus.PARTIAL, afterEdit.paymentStatus)
-        assertEquals(15.0, afterEdit.remainingBalance, 0.001)
+        assertEquals(50.0, afterEdit.remainingBalance, 0.001)
 
-        val afterDelete = PicnicFinancialMath.applyDeletedPayment(60.0, 45.0, 45.0)
+        val afterDelete = PicnicFinancialMath.applyDeletedPayment(500.0, 450.0, 450.0)
         assertEquals(PaymentStatus.PENDING, afterDelete.paymentStatus)
-        assertEquals(60.0, afterDelete.remainingBalance, 0.001)
+        assertEquals(500.0, afterDelete.remainingBalance, 0.001)
 
-        val afterOverpay = PicnicFinancialMath.applyNewPayment(60.0, 0.0, 75.0, overpaymentAuthorized = true)
+        val afterOverpay = PicnicFinancialMath.applyNewPayment(500.0, 0.0, 750.0, overpaymentAuthorized = false)
         assertEquals(PaymentStatus.PAID, afterOverpay.paymentStatus)
         assertEquals(0.0, afterOverpay.remainingBalance, 0.001)
 
         // 2. Build WorkspaceState reflecting dummy_organizer + export CSV report
-        val state = buildDummyWorkspaceState(payable = 60.0, paid = 75.0, overpaymentAuthorized = true)
-        assertEquals(75.0, state.dashboard.totalCollected, 0.001)
+        val state = buildDummyWorkspaceState(payable = 500.0, paid = 750.0, overpaymentAuthorized = true)
+        assertEquals(750.0, state.dashboard.totalCollected, 0.001)
         assertEquals(45.0, state.dashboard.totalExpenses, 0.001)
-        assertEquals(30.0, state.dashboard.remainingBalance, 0.001)
+        assertEquals(705.0, state.dashboard.remainingBalance, 0.001)
 
         val csvOut = ByteArrayOutputStream()
         val table = ReportExporter.buildReportTable(
@@ -359,7 +359,7 @@ class DummyEmailVerificationRobolectricTest {
         val csv = csvOut.toString(Charsets.UTF_8.name())
         assertTrue(csv.contains("TXN-DUMMY-001"))
         assertTrue(csv.contains("dummy_organizer"))
-        assertTrue(csv.contains("$75.00"))
+        assertTrue(csv.contains("$750.00"))
     }
 
     @Test
@@ -389,10 +389,10 @@ class DummyEmailVerificationRobolectricTest {
     }
 
     @Test
-    fun `dummy email admin verifies overpayment authorization toggle in PaymentsScreen`() {
+    fun `dummy email admin verifies min 300 and flexible higher payment in PaymentsScreen`() {
         var authorizedFlag: Boolean? = null
         var recordedAmt: Double? = null
-        val state = buildDummyWorkspaceState(payable = 60.0, paid = 25.0)
+        val state = buildDummyWorkspaceState(payable = 500.0, paid = 200.0)
 
         composeRule.setContent {
             PicnicPlannerTheme {
@@ -413,17 +413,23 @@ class DummyEmailVerificationRobolectricTest {
         composeRule.onNodeWithTag("payments_list").performScrollToNode(hasTestTag("record_payment_button"))
         composeRule.onNodeWithTag("record_payment_button").performClick()
         composeRule.waitForIdle()
+        // Defaults to 500 and is enabled immediately
+        composeRule.onNodeWithTag("save_payment_button").assertIsEnabled()
+
+        // Below minimum 300 must be disabled
         composeRule.onNodeWithTag("payment_amount_input").performScrollTo().performTextClearance()
-        composeRule.onNodeWithTag("payment_amount_input").performTextInput("50")
+        composeRule.onNodeWithTag("payment_amount_input").performTextInput("250")
         composeRule.waitForIdle()
-        // Exceeds $35 balance, so disabled until authorized
         composeRule.onNodeWithTag("save_payment_button").assertIsNotEnabled()
-        composeRule.onNodeWithTag("overpayment_auth_checkbox").performScrollTo().performClick()
+
+        // Any amount >= 300 (even above remaining balance 300) is allowed automatically
+        composeRule.onNodeWithTag("payment_amount_input").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("payment_amount_input").performTextInput("750")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("save_payment_button").assertIsEnabled().performClick()
         composeRule.waitForIdle()
 
-        assertEquals(50.0, recordedAmt ?: 0.0, 0.001)
+        assertEquals(750.0, recordedAmt ?: 0.0, 0.001)
         assertEquals(true, authorizedFlag)
     }
 
@@ -661,8 +667,8 @@ class DummyEmailVerificationRobolectricTest {
     }
 
     @Test
-    fun `dummy email admin verifies Participants numeric settle dialog without slider animation`() {
-        val state = buildDummyWorkspaceState(payable = 60.0, paid = 25.0)
+    fun `dummy email admin verifies Participants settle dialog enforces min 300 and allows any higher amount`() {
+        val state = buildDummyWorkspaceState(payable = 500.0, paid = 100.0)
         var settledAmount: Double? = null
         composeRule.setContent {
             PicnicPlannerTheme {
@@ -682,11 +688,16 @@ class DummyEmailVerificationRobolectricTest {
         composeRule.onNodeWithTag("confirm_payment_button_dummy_p1").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settle_payment_slider").performTextClearance()
-        composeRule.onNodeWithTag("settle_payment_slider").performTextInput("20")
+        composeRule.onNodeWithTag("settle_payment_slider").performTextInput("200")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_settle_slider_button").assertIsNotEnabled()
+
+        composeRule.onNodeWithTag("settle_payment_slider").performTextClearance()
+        composeRule.onNodeWithTag("settle_payment_slider").performTextInput("650")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("confirm_settle_slider_button").assertIsEnabled().performClick()
         composeRule.waitForIdle()
-        assertEquals(20.0, settledAmount ?: 0.0, 0.001)
+        assertEquals(650.0, settledAmount ?: 0.0, 0.001)
     }
 
     @Test

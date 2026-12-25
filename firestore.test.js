@@ -340,12 +340,12 @@ test("Full CRUD parity for plans, participants, registrations, payments, expense
     participantId: "part_1",
     participantName: "Clara Bennett",
     registrationId: "reg_1",
-    amount: 25.0,
+    amount: 300.0,
     paymentDate: "2026-07-02",
     method: "UPI",
     reference: "UPI-998811",
     description: "Advance contribution",
-    overpaymentAuthorized: false,
+    overpaymentAuthorized: true,
     recordedByUid: ALICE_UID,
     recordedByUsername: "alice",
     voided: false,
@@ -353,12 +353,35 @@ test("Full CRUD parity for plans, participants, registrations, payments, expense
     updatedAt: payTs,
   });
   payBatch.update(aliceDb.collection("picnic_participants").doc("reg_1"), {
-    amountPaid: 25.0,
-    remainingBalance: 15.0,
-    paymentStatus: "PARTIAL",
+    amountPaid: 300.0,
+    remainingBalance: 0.0,
+    paymentStatus: "PAID",
     updatedAt: payTs,
   });
   await assertSucceeds(payBatch.commit());
+
+  // Payment below minimum (300) must fail
+  await assertFails(
+    aliceDb.collection("payments").doc("pay_below_min").set({
+      transactionCode: "TXN-LOW",
+      picnicPlanId: "plan_1",
+      picnicPlanName: "Pine Grove Summer Picnic",
+      participantId: "part_1",
+      participantName: "Clara Bennett",
+      registrationId: "reg_1",
+      amount: 250.0,
+      paymentDate: "2026-07-02",
+      method: "CASH",
+      reference: "",
+      description: "",
+      overpaymentAuthorized: false,
+      recordedByUid: ALICE_UID,
+      recordedByUsername: "alice",
+      voided: false,
+      createdAt: payTs,
+      updatedAt: payTs,
+    })
+  );
 
   // Negative payment must fail
   await assertFails(
@@ -644,12 +667,12 @@ test("End-to-end app functions via dummy email IDs: email binding, case-insensit
     participantId: "dummy_part_1",
     participantName: "Nadia Reed",
     registrationId: "dummy_reg_1",
-    amount: 30.0,
+    amount: 300.0,
     paymentDate: "2026-08-02",
     method: "BANK_TRANSFER",
     reference: "BT-4412",
     description: "Initial partial transfer",
-    overpaymentAuthorized: false,
+    overpaymentAuthorized: true,
     recordedByUid: ADMIN_DUMMY_UID,
     recordedByUsername: "dummy_organizer",
     voided: false,
@@ -657,9 +680,9 @@ test("End-to-end app functions via dummy email IDs: email binding, case-insensit
     updatedAt: t4,
   });
   payBatch.update(adminDummyDb.collection("picnic_participants").doc("dummy_reg_1"), {
-    amountPaid: 30.0,
-    remainingBalance: 20.0,
-    paymentStatus: "PARTIAL",
+    amountPaid: 300.0,
+    remainingBalance: 0.0,
+    paymentStatus: "PAID",
     updatedAt: t4,
   });
   await assertSucceeds(payBatch.commit());
@@ -667,11 +690,11 @@ test("End-to-end app functions via dummy email IDs: email binding, case-insensit
   const t5 = pastDate(7000);
   const settleBatch = adminDummyDb.batch();
   settleBatch.update(adminDummyDb.collection("payments").doc("dummy_pay_1"), {
-    amount: 50.0,
+    amount: 500.0,
     updatedAt: t5,
   });
   settleBatch.update(adminDummyDb.collection("picnic_participants").doc("dummy_reg_1"), {
-    amountPaid: 50.0,
+    amountPaid: 500.0,
     remainingBalance: 0.0,
     paymentStatus: "PAID",
     updatedAt: t5,
@@ -1004,7 +1027,7 @@ test("Downloaders on other devices submit PENDING requests, wait for Super Admin
       participantId: "part_confirmed",
       participantName: "David Confirm",
       registrationId: "reg_david",
-      amount: 40.0,
+      amount: 500.0,
       paymentDate: "2026-08-02",
       method: "CASH",
       reference: "Cash on add",

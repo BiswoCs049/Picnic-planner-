@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,18 +25,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -56,13 +62,14 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.Payment
 import com.example.data.model.PaymentMethod
 import com.example.data.model.PaymentStatus
+import com.example.data.model.PicnicFinancialMath
 import com.example.data.model.PicnicParticipant
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.EmptyMeadowState
 import com.example.ui.components.PaymentStatusBadge
 import com.example.ui.components.SearchInputBar
 import com.example.ui.theme.BerryCrimson
-import com.example.ui.theme.ForestPrimary
+import com.example.ui.theme.BerryCrimsonContainer
 import com.example.ui.theme.HarvestAmber
 import com.example.ui.theme.HarvestAmberContainer
 import com.example.ui.theme.MeadowEmerald
@@ -117,34 +124,93 @@ fun PaymentsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            val activePayments = remember(data.payments) { data.payments.filter { !it.voided } }
+            val avgPayment = if (activePayments.isNotEmpty()) {
+                activePayments.sumOf { it.amount } / activePayments.size
+            } else {
+                0.0
+            }
+            val minLabel = PicnicFinancialMath.MIN_PAYMENT_AMOUNT.toInt()
+            val defaultLabel = PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT.toInt()
+
             Surface(
-                color = MeadowEmeraldContainer,
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.dp, MeadowEmerald.copy(alpha = 0.28f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier.background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                MeadowEmeraldContainer,
+                                MeadowEmeraldContainer.copy(alpha = 0.65f)
+                            )
+                        )
+                    )
                 ) {
-                    Column {
-                        Text("Total Collected", style = MaterialTheme.typography.labelMedium, color = MeadowEmerald)
-                        Text(
-                            text = ReportExporter.formatMoney(currency, data.dashboard.totalCollected),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MeadowEmerald,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Pending", style = MaterialTheme.typography.labelMedium, color = BerryCrimson)
-                        Text(
-                            text = ReportExporter.formatMoney(currency, data.dashboard.totalPending),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = BerryCrimson,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text("Total Collected", style = MaterialTheme.typography.labelMedium, color = MeadowEmerald)
+                                Text(
+                                    text = ReportExporter.formatMoney(currency, data.dashboard.totalCollected),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MeadowEmerald,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("Pending", style = MaterialTheme.typography.labelMedium, color = BerryCrimson)
+                                Text(
+                                    text = ReportExporter.formatMoney(currency, data.dashboard.totalPending),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = BerryCrimson,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = MeadowEmerald.copy(alpha = 0.16f))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "${activePayments.size} txn(s) • Avg ${ReportExporter.formatMoney(currency, avgPayment)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MeadowEmerald,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "Flexible: pay any amount ≥ $currency$minLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, MeadowEmerald.copy(alpha = 0.35f))
+                            ) {
+                                Text(
+                                    text = "Min $currency$minLabel • Default $currency$defaultLabel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MeadowEmerald,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -317,12 +383,28 @@ private fun PaymentCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Text(
-                    text = "+${ReportExporter.formatMoney(currency, payment.amount)}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = adaptiveEmeraldColor(),
-                    fontWeight = FontWeight.Bold
-                )
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = "+${ReportExporter.formatMoney(currency, payment.amount)}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = adaptiveEmeraldColor(),
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (payment.overpaymentAuthorized) {
+                        Surface(
+                            color = HarvestAmberContainer,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = "Extra",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = HarvestAmber,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             Row(
@@ -386,27 +468,34 @@ private fun RecordEditPaymentDialog(
     }
     var regExpanded by remember { mutableStateOf(false) }
 
+    val defaultAmountText = PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT.toInt().toString()
+    val minAmount = PicnicFinancialMath.MIN_PAYMENT_AMOUNT
+    val minAmountLabel = minAmount.toInt()
+    val quickAmounts = remember { listOf(300, 500, 750, 1000, 1500) }
+
     var amountText by remember {
         mutableStateOf(
-            existing?.amount?.toString()
-                ?: (selectedReg?.remainingBalance?.takeIf { it > 0.0 }?.toString() ?: "")
+            existing?.amount?.let {
+                if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()
+            } ?: defaultAmountText
         )
     }
-    var amountEditedManually by remember { mutableStateOf(existing != null) }
     var dateText by remember { mutableStateOf(existing?.paymentDate ?: today) }
     var method by remember { mutableStateOf(existing?.methodEnum ?: PaymentMethod.UPI) }
     var reference by remember { mutableStateOf(existing?.reference ?: "") }
     var description by remember { mutableStateOf(existing?.description ?: "") }
-    var overpaymentAuth by remember { mutableStateOf(existing?.overpaymentAuthorized ?: false) }
 
     val parsedAmount = amountText.toDoubleOrNull() ?: 0.0
-    val maxWithoutAuth = if (existing == null) {
+    val maxBeforeExtra = if (existing == null) {
         selectedReg?.remainingBalance ?: 0.0
     } else {
         (selectedReg?.remainingBalance ?: 0.0) + existing.amount
     }
-    val exceedsBalance = parsedAmount > maxWithoutAuth + 0.009
-    val isValid = parsedAmount > 0.0 && selectedReg != null && (!exceedsBalance || overpaymentAuth)
+    val isBelowMin = parsedAmount < minAmount
+    val exceedsBalance = !isBelowMin && parsedAmount > maxBeforeExtra + 0.009
+    val extraAmount = (parsedAmount - maxBeforeExtra).coerceAtLeast(0.0)
+    val resolvedOverpaymentAuth = (existing?.overpaymentAuthorized == true) || exceedsBalance
+    val isValid = !isBelowMin && selectedReg != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -442,9 +531,6 @@ private fun RecordEditPaymentDialog(
                                     },
                                     onClick = {
                                         selectedReg = reg
-                                        if (!amountEditedManually || amountText.isBlank()) {
-                                            amountText = reg.remainingBalance.takeIf { it > 0.0 }?.toString() ?: ""
-                                        }
                                         regExpanded = false
                                     }
                                 )
@@ -470,11 +556,12 @@ private fun RecordEditPaymentDialog(
 
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = {
-                        amountText = it
-                        amountEditedManually = true
+                    onValueChange = { amountText = it },
+                    label = { Text("Payment Amount ($currency) *") },
+                    supportingText = {
+                        Text("Default: $currency$defaultAmountText • Min: $currency$minAmountLabel • Any amount ≥ $currency$minAmountLabel allowed")
                     },
-                    label = { Text("Payment Amount *") },
+                    isError = amountText.isNotBlank() && isBelowMin,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier
@@ -482,21 +569,72 @@ private fun RecordEditPaymentDialog(
                         .testTag("payment_amount_input")
                 )
 
-                if (exceedsBalance) {
-                    Surface(color = HarvestAmberContainer, shape = RoundedCornerShape(10.dp)) {
+                Text("Quick Select", style = MaterialTheme.typography.labelMedium)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(quickAmounts) { preset ->
+                        val label = when (preset) {
+                            minAmountLabel -> "$currency$preset Min"
+                            PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT.toInt() -> "$currency$preset Default"
+                            else -> "$currency$preset"
+                        }
+                        FilterChip(
+                            selected = parsedAmount == preset.toDouble(),
+                            onClick = { amountText = preset.toString() },
+                            label = { Text(label) },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("quick_amount_$preset")
+                        )
+                    }
+                }
+
+                if (isBelowMin) {
+                    Surface(
+                        color = BerryCrimsonContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, BerryCrimson.copy(alpha = 0.25f)),
+                        modifier = Modifier.testTag("payment_min_error_banner")
+                    ) {
                         Row(
-                            modifier = Modifier.padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Checkbox(
-                                checked = overpaymentAuth,
-                                onCheckedChange = { overpaymentAuth = it },
-                                modifier = Modifier.testTag("overpayment_auth_checkbox")
+                            Icon(
+                                Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = BerryCrimson,
+                                modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                "Exceeds outstanding balance (${ReportExporter.formatMoney(currency, maxWithoutAuth)}). Authorize overpayment.",
+                                "Minimum payment is ${ReportExporter.formatMoney(currency, minAmount)}. Default is ${ReportExporter.formatMoney(currency, PicnicFinancialMath.DEFAULT_CONTRIBUTION_AMOUNT)}.",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = HarvestAmber
+                                color = BerryCrimson
+                            )
+                        }
+                    }
+                } else if (exceedsBalance) {
+                    Surface(
+                        color = MeadowEmeraldContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MeadowEmerald.copy(alpha = 0.25f)),
+                        modifier = Modifier.testTag("payment_extra_info_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = MeadowEmerald,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                "Includes +${ReportExporter.formatMoney(currency, extraAmount)} extra contribution — allowed and marked on receipt.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MeadowEmerald
                             )
                         }
                     }
@@ -516,7 +654,8 @@ private fun RecordEditPaymentDialog(
                         FilterChip(
                             selected = method == m,
                             onClick = { method = m },
-                            label = { Text(m.label) }
+                            label = { Text(m.label) },
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }
@@ -542,13 +681,15 @@ private fun RecordEditPaymentDialog(
                 onClick = {
                     val reg = selectedReg ?: return@Button
                     if (existing == null) {
-                        onSaveNew(reg, parsedAmount, dateText, method, reference, description, overpaymentAuth)
+                        onSaveNew(reg, parsedAmount, dateText, method, reference, description, resolvedOverpaymentAuth)
                     } else {
-                        onSaveEdit(parsedAmount, dateText, method, reference, description, overpaymentAuth)
+                        onSaveEdit(parsedAmount, dateText, method, reference, description, resolvedOverpaymentAuth)
                     }
                 },
                 enabled = isValid,
-                modifier = Modifier.testTag("save_payment_button")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("save_payment_button")
             ) {
                 Text(if (existing == null) "Record Payment" else "Save Changes")
             }
