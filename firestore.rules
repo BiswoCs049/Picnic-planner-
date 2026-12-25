@@ -324,8 +324,7 @@ service cloud.firestore {
                        );
       allow update: if isSignedIn() &&
                        isValidAccountKey(accountKey) &&
-                       (!('accountKey' in resource.data) || request.resource.data.accountKey == resource.data.accountKey) &&
-                       (!('username' in resource.data) || request.resource.data.username == resource.data.username) &&
+                       (!('accountKey' in resource.data) || request.resource.data.accountKey == accountKey) &&
                        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
                        (!('createdByUsername' in resource.data) || request.resource.data.createdByUsername == resource.data.createdByUsername) &&
                        isValidAdminAccount(request.resource.data) &&
@@ -334,12 +333,14 @@ service cloud.firestore {
                            isMainSuperAdmin() &&
                            (!isBiswoAccount(resource.data) ||
                             (isMasterSuperAdminEmail() &&
+                             request.resource.data.username == resource.data.username &&
                              request.resource.data.active == true &&
                              (!('status' in request.resource.data) || request.resource.data.status == 'ACTIVE') &&
                              request.resource.data.role == 'SUPER_ADMIN' &&
                              !('deletedAt' in request.resource.data)))
                          ) ||
                          (
+                           (!('username' in resource.data) || request.resource.data.username == resource.data.username) &&
                            resource.data.active == true &&
                            !('deletedAt' in resource.data) &&
                            request.resource.data.role == resource.data.role &&
@@ -410,17 +411,20 @@ service cloud.firestore {
       allow update: if isValidId(uid) &&
                        isValidAdminSession(incoming()) &&
                        incoming().uid == existing().uid &&
-                       (!('accountKey' in existing()) || incoming().accountKey == existing().accountKey) &&
-                       (!('username' in existing()) || incoming().username == existing().username) &&
                        (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
                        (
                          (
                            isMainSuperAdmin() &&
-                           (!isBiswoAccount(existing()) || incoming().role == 'SUPER_ADMIN')
+                           (!isBiswoAccount(existing()) ||
+                            (incoming().role == 'SUPER_ADMIN' &&
+                             (!('accountKey' in existing()) || incoming().accountKey == existing().accountKey) &&
+                             (!('username' in existing()) || incoming().username == existing().username)))
                          ) ||
                          (
                            isAdmin() &&
                            request.auth.uid == uid &&
+                           (!('accountKey' in existing()) || incoming().accountKey == existing().accountKey) &&
+                           (!('username' in existing()) || incoming().username == existing().username) &&
                            incoming().role == existing().role &&
                            (incoming().email == existing().email ||
                             (isEmailVerified() &&

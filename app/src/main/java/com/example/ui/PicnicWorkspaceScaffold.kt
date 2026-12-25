@@ -159,6 +159,7 @@ fun PicnicWorkspaceScaffold(
 ) {
     val uiState by viewModel.workspaceState.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val isRefreshingAdmins by viewModel.isRefreshingAdmins.collectAsStateWithLifecycle()
     val feedback by viewModel.feedback.collectAsStateWithLifecycle()
     val errorBanner by viewModel.errorBanner.collectAsStateWithLifecycle()
     val latestReceipt by viewModel.latestReceipt.collectAsStateWithLifecycle()
@@ -549,6 +550,7 @@ fun PicnicWorkspaceScaffold(
                                                 onChangePassword = viewModel::changeOwnPassword,
                                                 onCreateAdminWithDetails = viewModel::createAdminAccount,
                                                 onConfigureAdminWithPhone = viewModel::configureAdminAccount,
+                                                onConfigureAdminFull = viewModel::configureAdminAccountFull,
                                                 onSetLifecycleStatus = viewModel::setAdminLifecycleStatus,
                                                 onApprovePending = { viewModel.approvePendingAdmin(it) },
                                                 onRejectPending = { viewModel.rejectPendingAdmin(it) },
@@ -557,7 +559,12 @@ fun PicnicWorkspaceScaffold(
                                                 onUpdatePermissions = viewModel::updateAdminPermissions,
                                                 onUnlockAccount = viewModel::unlockAdminAccount,
                                                 onSoftDeleteAdmin = viewModel::softDeleteAdminAccount,
-                                                onRunMigration = viewModel::runGovernanceMigration
+                                                onRunMigration = viewModel::runGovernanceMigration,
+                                                isLoading = isBusy || isRefreshingAdmins,
+                                                feedbackMessage = feedback,
+                                                errorMessage = errorBanner,
+                                                onDismissMessage = viewModel::clearMessages,
+                                                onRefresh = { viewModel.refreshAdminAccounts(showFeedback = true) }
                                             )
                                         }
                                         composable(ROUTE_ACTIVITY_LOGS) {

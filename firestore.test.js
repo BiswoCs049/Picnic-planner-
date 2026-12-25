@@ -2012,3 +2012,142 @@ test("Legacy biswo_py protection, self-request email lookup, and repeat admin lo
   );
 });
 
+test("Superuser biswo.py can rename non-Biswo admin username and sync admins session while blocking regular admin escalation", async () => {
+  const BISWO_UID = "biswo_rename_uid";
+  const TARGET_UID = "target_rename_uid";
+  const biswoDb = testEnv.authenticatedContext(BISWO_UID, { email: "biswoprakash337@gmail.com", email_verified: true }).firestore();
+  const targetDb = testEnv.authenticatedContext(TARGET_UID, { email: "rename.target@example.com", email_verified: true }).firestore();
+  const t0 = pastDate(20000);
+
+  const setupBatch = biswoDb.batch();
+  setupBatch.set(biswoDb.collection("settings").doc("shared_auth"), {
+    workspaceName: "Picnic Workspace",
+    currencySymbol: "$",
+    sharedKeyHash: "abcdef1234567890abcdef1234567890",
+    sharedKeySalt: "salt12345678",
+    superAdminUid: BISWO_UID,
+    updatedByUid: BISWO_UID,
+    createdAt: t0,
+    updatedAt: t0,
+  });
+  setupBatch.set(biswoDb.collection("admin_accounts").doc("biswo"), {
+    accountKey: "biswo",
+    username: "biswo.py",
+    displayName: "biswo.py",
+    email: "biswoprakash337@gmail.com",
+    role: "SUPER_ADMIN",
+    passwordHash: "hash1234567890123456789012345678",
+    passwordSalt: "salt12345678",
+    active: true,
+    status: "ACTIVE",
+    linkedUid: BISWO_UID,
+    createdByUsername: "biswo.py",
+    createdAt: t0,
+    updatedAt: t0,
+  });
+  setupBatch.set(biswoDb.collection("admins").doc(BISWO_UID), {
+    uid: BISWO_UID,
+    accountKey: "biswo",
+    username: "biswo.py",
+    displayName: "biswo.py",
+    email: "biswoprakash337@gmail.com",
+    role: "SUPER_ADMIN",
+    sessionVersion: 1,
+    createdAt: t0,
+    updatedAt: t0,
+  });
+  setupBatch.set(biswoDb.collection("admin_accounts").doc("old_ops"), {
+    accountKey: "old_ops",
+    username: "old_ops",
+    displayName: "Old Ops",
+    phone: "9876543210",
+    email: "rename.target@example.com",
+    role: "ADMIN",
+    passwordHash: "hash1234567890123456789012345678",
+    passwordSalt: "salt12345678",
+    active: true,
+    status: "ACTIVE",
+    permissions: ["view_plans", "manage_plans"],
+    sessionVersion: 1,
+    linkedUid: TARGET_UID,
+    createdByUsername: "biswo.py",
+    createdAt: t0,
+    updatedAt: t0,
+  });
+  setupBatch.set(biswoDb.collection("admins").doc(TARGET_UID), {
+    uid: TARGET_UID,
+    accountKey: "old_ops",
+    username: "old_ops",
+    displayName: "Old Ops",
+    email: "rename.target@example.com",
+    role: "ADMIN",
+    permissions: ["view_plans", "manage_plans"],
+    sessionVersion: 1,
+    createdAt: t0,
+    updatedAt: t0,
+  });
+  await assertSucceeds(setupBatch.commit());
+
+  // Regular admin cannot change their own username or accountKey
+  await assertFails(
+    targetDb.collection("admin_accounts").doc("old_ops").update({
+      username: "hijacked_name",
+      displayName: "Hijacked",
+      updatedAt: pastDate(10000),
+    })
+  );
+  await assertFails(
+    targetDb.collection("admins").doc(TARGET_UID).update({
+      username: "hijacked_name",
+      accountKey: "hijacked_name",
+      updatedAt: pastDate(10000),
+    })
+  );
+
+  // biswo.py cannot rename its own Biswo username
+  await assertFails(
+    biswoDb.collection("admin_accounts").doc("biswo").update({
+      username: "other_super",
+      updatedAt: pastDate(9000),
+    })
+  );
+
+  // biswo.py CAN rename in-place (casing) and migrate doc key old_ops -> lead_ops atomically + sync admins/{uid}
+  const t1 = pastDate(8000);
+  const renameBatch = biswoDb.batch();
+  renameBatch.set(biswoDb.collection("admin_accounts").doc("lead_ops"), {
+    accountKey: "lead_ops",
+    username: "lead.ops",
+    displayName: "Lead Operations",
+    phone: "9998887776",
+    email: "lead.ops@example.com",
+    role: "ADMIN",
+    passwordHash: "hash1234567890123456789012345678",
+    passwordSalt: "salt12345678",
+    active: true,
+    status: "ACTIVE",
+    permissions: ["view_plans", "manage_plans"],
+    sessionVersion: 1,
+    linkedUid: TARGET_UID,
+    createdByUsername: "biswo.py",
+    createdAt: t0,
+    updatedAt: t1,
+  });
+  renameBatch.delete(biswoDb.collection("admin_accounts").doc("old_ops"));
+  renameBatch.update(biswoDb.collection("admins").doc(TARGET_UID), {
+    accountKey: "lead_ops",
+    username: "lead.ops",
+    displayName: "Lead Operations",
+    email: "lead.ops@example.com",
+    updatedAt: t1,
+  });
+  await assertSucceeds(renameBatch.commit());
+
+  const newSnap = await assertSucceeds(biswoDb.collection("admin_accounts").doc("lead_ops").get());
+  const oldSnap = await assertSucceeds(biswoDb.collection("admin_accounts").doc("old_ops").get());
+  if (!newSnap.exists || oldSnap.exists || newSnap.data().username !== "lead.ops") {
+    throw new Error("Expected admin_accounts rename migration to lead_ops to persist cleanly.");
+  }
+});
+
+

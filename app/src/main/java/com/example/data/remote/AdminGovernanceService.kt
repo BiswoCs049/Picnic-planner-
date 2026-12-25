@@ -13,7 +13,9 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.util.Date
 import java.util.UUID
 
@@ -73,7 +75,10 @@ internal class AdminGovernanceService(
             )
         }.getOrNull() ?: AdminAccountListBuilder.parseAdminAccountFromMap(biswoSnap.id, biswoSnap.data ?: emptyMap())
 
-        if (!PasswordHasher.verifySecret(candidatePassword, account.passwordHash, account.passwordSalt)) {
+        val passwordValid = withContext(Dispatchers.Default) {
+            PasswordHasher.verifySecret(candidatePassword, account.passwordHash, account.passwordSalt)
+        }
+        if (!passwordValid) {
             logAuditEvent(
                 actorUid = uid,
                 actorUsername = currentAdmin.effectiveUsername,
@@ -88,7 +93,7 @@ internal class AdminGovernanceService(
         }
 
         if (PasswordHasher.needsRehash(account.passwordHash)) {
-            val upgraded = PasswordHasher.hashSecret(candidatePassword)
+            val upgraded = withContext(Dispatchers.Default) { PasswordHasher.hashSecret(candidatePassword) }
             biswoSnap.reference.update(
                 mapOf(
                     "passwordHash" to upgraded.hash,
@@ -299,7 +304,7 @@ internal class AdminGovernanceService(
             require(strengthErr == null) { strengthErr ?: "Weak password." }
             verifySuperAdminPasswordAndAudit(currentAdmin, superAdminPassword, "reset_password", docKey).getOrThrow()
 
-            val hashed = PasswordHasher.hashSecret(newPassword)
+            val hashed = withContext(Dispatchers.Default) { PasswordHasher.hashSecret(newPassword) }
             val nextVersion = target.sessionVersion + 1L
             val batch = db.batch()
             batch.update(
@@ -352,7 +357,7 @@ internal class AdminGovernanceService(
             verifySuperAdminPasswordAndAudit(currentAdmin, superAdminPassword, "generate_temp_password", docKey).getOrThrow()
 
             val tempPass = PasswordHasher.generateTemporaryPassword(16)
-            val hashed = PasswordHasher.hashSecret(tempPass)
+            val hashed = withContext(Dispatchers.Default) { PasswordHasher.hashSecret(tempPass) }
             val expiresAtMillis = System.currentTimeMillis() + TEMP_PASSWORD_TTL_MILLIS
             val nextVersion = target.sessionVersion + 1L
 

@@ -26,7 +26,20 @@ enum class AppTheme(
     FOREST("forest", "Forest", "Pine & meadow emerald"),
     ROSE("rose", "Rose", "Velvet blush & ruby rose"),
     LAVENDER("lavender", "Lavender", "Obsidian violet & mist"),
-    TULIP("tulip", "Tulip", "Sunset coral & warm gold");
+    TULIP("tulip", "Tulip", "Sunset coral & warm gold"),
+
+    VINTAGE_LOVE_LETTERS("vintage_love_letters", "Vintage Love Letters 💌", "Parchment, crimson ink & wax seal"),
+    MIDNIGHT_ROMANCE("midnight_romance", "Midnight Romance 🌙", "Deep sapphire, velvet & starlight"),
+    KOREAN_COUPLE("korean_couple", "Korean Couple Aesthetic 🎀", "Pastel peach, soft blossom & cafe cream"),
+    POLAROID_MEMORIES("polaroid_memories", "Polaroid Memories 📸", "Nostalgic teal, retro film & vintage sepia"),
+    ETERNAL_LOVE("eternal_love", "Eternal Love 🤍", "Pure ivory, pearl white & frosted silver"),
+    PINK_BLOSSOM_DREAMS("pink_blossom_dreams", "Pink Blossom Dreams 🌸", "Sakura petals, bubblegum & soft glow"),
+    OLD_MONEY_ROMANCE("old_money_romance", "Old Money Romance 🥂", "Classic racing green, gold & warm champagne"),
+    MOONLIGHT_MEMORIES("moonlight_memories", "Moonlight & Memories 🌙", "Luminous indigo, silver mist & quiet night"),
+    PARISIAN_LOVE_STORY("parisian_love_story", "Parisian Love Story 🗼", "Vintage wine, bistro warm lights & cafe dusk"),
+    DARK_ACADEMIA_ROMANCE("dark_academia_romance", "Dark Academia Romance 🖤", "Mahogany, tweed, leather & antique gold"),
+    COQUETTE_PINK_DIARY("coquette_pink_diary", "Coquette Pink Diary 🎀", "Ballet ribbon, baby pink & lace sugar"),
+    OUR_LITTLE_UNIVERSE("our_little_universe", "Our Little Universe ✨", "Celestial violet, galaxy glow & stardust");
 
     companion object {
         fun fromId(raw: String?): AppTheme =
@@ -319,6 +332,7 @@ fun paletteFor(theme: AppTheme): AppThemePalette = when (theme) {
         swatchPrimary = Color(0xFFCF4520),
         swatchSecondary = Color(0xFFFBBF24)
     )
+    else -> extendedPaletteFor(theme)
 }
 
 val LocalAppThemePalette = staticCompositionLocalOf { paletteFor(AppTheme.LAVENDER) }

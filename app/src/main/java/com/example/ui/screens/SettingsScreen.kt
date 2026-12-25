@@ -155,11 +155,6 @@ fun SettingsScreen(
                         Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text("Theme & Visual Comfort", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     }
-                    ThemePickerGrid(
-                        selectedTheme = selectedTheme,
-                        onSelectTheme = onSelectTheme
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -221,6 +216,11 @@ fun SettingsScreen(
                             modifier = Modifier.testTag("petal_rain_switch")
                         )
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                    ThemePickerGrid(
+                        selectedTheme = selectedTheme,
+                        onSelectTheme = onSelectTheme
+                    )
                 }
             }
         }

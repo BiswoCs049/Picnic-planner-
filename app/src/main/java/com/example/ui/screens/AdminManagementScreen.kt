@@ -2,9 +2,11 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -27,19 +29,23 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.LockReset
 import androidx.compose.material.icons.rounded.PauseCircle
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -50,6 +56,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -69,8 +76,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AdminAccount
 import com.example.data.model.AdminAccountStatus
@@ -88,13 +97,16 @@ import com.example.ui.theme.ForestDeep
 import com.example.ui.theme.ForestPrimary
 import com.example.ui.theme.HarvestAmber
 import com.example.ui.theme.HarvestAmberContainer
+import com.example.ui.theme.LocalAppThemePalette
 import com.example.ui.theme.MeadowEmerald
 import com.example.ui.theme.MeadowEmeraldContainer
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.SageSoft
 import com.example.ui.theme.SkySlate
 import com.example.ui.theme.SkySlateContainer
+import com.example.ui.theme.adaptiveAmberColor
 import com.example.ui.theme.adaptiveCrimsonColor
+import com.example.ui.theme.adaptiveEmeraldColor
 import com.example.ui.viewmodel.WorkspaceDataState
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -124,6 +136,7 @@ fun AdminManagementScreen(
     onConfigureAdmin: (AdminAccount, String, String, String?) -> Unit = { _, _, _, _ -> },
     onCreateAdminWithDetails: ((String, String, String, AdminRole, String, String, List<String>) -> Unit)? = null,
     onConfigureAdminWithPhone: ((AdminAccount, String, String, String?, String) -> Unit)? = null,
+    onConfigureAdminFull: ((AdminAccount, String, String, String, String?, String) -> Unit)? = null,
     onSetLifecycleStatus: (AdminAccount, AdminAccountStatus) -> Unit = { acct, st ->
         onToggleActive(acct, st == AdminAccountStatus.ACTIVE)
     },
@@ -134,12 +147,19 @@ fun AdminManagementScreen(
     onUpdatePermissions: (AdminAccount, List<String>, String) -> Unit = { _, _, _ -> },
     onUnlockAccount: (AdminAccount) -> Unit = {},
     onSoftDeleteAdmin: ((AdminAccount, String) -> Unit)? = null,
-    onRunMigration: () -> Unit = {}
+    onRunMigration: () -> Unit = {},
+    isLoading: Boolean = false,
+    feedbackMessage: String? = null,
+    errorMessage: String? = null,
+    onDismissMessage: () -> Unit = {},
+    onRefresh: (() -> Unit)? = null
 ) {
+    val themePalette = LocalAppThemePalette.current
     var showCreateDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var deletingAdmin by remember { mutableStateOf<AdminAccount?>(null) }
     var configuringAdmin by remember { mutableStateOf<AdminAccount?>(null) }
+    var detailsAdmin by remember { mutableStateOf<AdminAccount?>(null) }
     var resettingAdmin by remember { mutableStateOf<AdminAccount?>(null) }
     var tempPassAdmin by remember { mutableStateOf<AdminAccount?>(null) }
     var permissionsAdmin by remember { mutableStateOf<AdminAccount?>(null) }
@@ -231,16 +251,103 @@ fun AdminManagementScreen(
         filteredSortedAdmins.subList(from, to)
     }
 
-    val activeCount = standardAdminAccounts.count { !it.isSoftDeleted && it.statusEnum == AdminAccountStatus.ACTIVE && it.active }
-    val pendingCount = standardAdminAccounts.count { !it.isSoftDeleted && it.statusEnum == AdminAccountStatus.PENDING }
-    val lockedCount = standardAdminAccounts.count { !it.isSoftDeleted && (it.isLockedNow || it.mustChangePassword) }
+    val activeVisibleAdmins = visibleAdmins.filter { !it.isSoftDeleted }
+    val totalAdminsCount = activeVisibleAdmins.size
+    val activeCount = activeVisibleAdmins.count { it.statusEnum == AdminAccountStatus.ACTIVE && it.active }
+    val pendingCount = activeVisibleAdmins.count { it.statusEnum == AdminAccountStatus.PENDING }
+    val inactiveCount = activeVisibleAdmins.count {
+        it.statusEnum != AdminAccountStatus.ACTIVE && it.statusEnum != AdminAccountStatus.PENDING
+    }
     val hasActiveFilters = searchQuery.isNotBlank() || statusFilter != null || permissionFilter != null || dateFilter != AdminDateFilter.ALL
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWideTable = maxWidth >= 720.dp
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("admin_management_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (isLoading) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().testTag("admin_loading_indicator"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Syncing admin records...",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        if (!errorMessage.isNullOrBlank()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = BerryCrimsonContainer),
+                    border = BorderStroke(1.dp, BerryCrimson.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth().testTag("admin_error_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = BerryCrimson)
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BerryCrimson,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onDismissMessage,
+                            modifier = Modifier.testTag("dismiss_admin_banner")
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Dismiss error", tint = BerryCrimson)
+                        }
+                    }
+                }
+            }
+        } else if (!feedbackMessage.isNullOrBlank()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MeadowEmeraldContainer),
+                    border = BorderStroke(1.dp, MeadowEmerald.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth().testTag("admin_success_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MeadowEmerald)
+                        Text(
+                            text = feedbackMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MeadowEmerald,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onDismissMessage,
+                            modifier = Modifier.testTag("dismiss_admin_banner")
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Dismiss notification", tint = MeadowEmerald)
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Card(
                 shape = RoundedCornerShape(22.dp),
@@ -251,7 +358,7 @@ fun AdminManagementScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Brush.linearGradient(listOf(ForestDeep, Color(0xFF471A94), ForestPrimary)))
+                        .background(Brush.linearGradient(themePalette.heroGradient))
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -279,10 +386,10 @@ fun AdminManagementScreen(
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GovernanceStatChip("Normal Admins", standardAdminAccounts.size.toString(), Modifier.weight(1f))
-                        GovernanceStatChip("Active", activeCount.toString(), Modifier.weight(1f))
-                        GovernanceStatChip("Pending", pendingCount.toString(), Modifier.weight(1f))
-                        GovernanceStatChip("Locked/Temp", lockedCount.toString(), Modifier.weight(1f))
+                        GovernanceStatChip("Total Admins", totalAdminsCount.toString(), Modifier.weight(1f).testTag("stat_total_admins"))
+                        GovernanceStatChip("Active", activeCount.toString(), Modifier.weight(1f).testTag("stat_active_admins"))
+                        GovernanceStatChip("Inactive", inactiveCount.toString(), Modifier.weight(1f).testTag("stat_inactive_admins"))
+                        GovernanceStatChip("Pending", pendingCount.toString(), Modifier.weight(1f).testTag("stat_pending_admins"))
                     }
                 }
             }
@@ -391,18 +498,35 @@ fun AdminManagementScreen(
                         onRequestConfigure = {},
                         onRequestDelete = {},
                         onViewLogs = { logsAdmin = account },
+                        onViewDetails = { detailsAdmin = account },
                         onRequestShareInvite = {}
                     )
                 }
             }
 
             item {
-                Text(
-                    text = "Admins Under biswo.py (${standardAdminAccounts.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp).testTag("admins_under_biswo_header")
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Admins Under biswo.py (${standardAdminAccounts.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("admins_under_biswo_header")
+                    )
+                    if (onRefresh != null) {
+                        TextButton(
+                            onClick = onRefresh,
+                            modifier = Modifier.height(48.dp).testTag("refresh_admins_button")
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Refresh")
+                        }
+                    }
+                }
             }
 
             item {
@@ -548,24 +672,66 @@ fun AdminManagementScreen(
                     }
                 }
             } else {
+                if (isWideTable) {
+                    item {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("admin_table_header")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Admin / Username", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.4f))
+                                Text("Email & Phone", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.4f))
+                                Text("Role & Status", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text("Registered", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.9f))
+                                Text("Actions", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.8f))
+                            }
+                        }
+                    }
+                }
                 items(pagedAdmins, key = { "admin_${it.accountKey.ifBlank { it.id }.ifBlank { it.username }}" }) { account ->
-                    AdminAccountCard(
-                        account = account,
-                        currentAdmin = currentAdmin,
-                        canManageUsers = true,
-                        onToggleActive = onToggleActive,
-                        onApprove = { onApprovePending(account) },
-                        onReject = { onRejectPending(account) },
-                        onSuspend = { onSetLifecycleStatus(account, AdminAccountStatus.SUSPENDED) },
-                        onUnlock = { onUnlockAccount(account) },
-                        onRequestResetPassword = { resettingAdmin = account },
-                        onRequestTempPassword = { tempPassAdmin = account },
-                        onRequestEditPermissions = { permissionsAdmin = account },
-                        onRequestConfigure = { configuringAdmin = account },
-                        onRequestDelete = { deletingAdmin = account },
-                        onViewLogs = { logsAdmin = account },
-                        onRequestShareInvite = { sharingInviteTarget = account }
-                    )
+                    if (isWideTable) {
+                        AdminAccountTableRow(
+                            account = account,
+                            currentAdmin = currentAdmin,
+                            canManageUsers = true,
+                            onToggleActive = onToggleActive,
+                            onApprove = { onApprovePending(account) },
+                            onReject = { onRejectPending(account) },
+                            onSuspend = { onSetLifecycleStatus(account, AdminAccountStatus.SUSPENDED) },
+                            onUnlock = { onUnlockAccount(account) },
+                            onRequestResetPassword = { resettingAdmin = account },
+                            onRequestTempPassword = { tempPassAdmin = account },
+                            onRequestEditPermissions = { permissionsAdmin = account },
+                            onRequestConfigure = { configuringAdmin = account },
+                            onRequestDelete = { deletingAdmin = account },
+                            onViewLogs = { logsAdmin = account },
+                            onViewDetails = { detailsAdmin = account },
+                            onRequestShareInvite = { sharingInviteTarget = account }
+                        )
+                    } else {
+                        AdminAccountCard(
+                            account = account,
+                            currentAdmin = currentAdmin,
+                            canManageUsers = true,
+                            onToggleActive = onToggleActive,
+                            onApprove = { onApprovePending(account) },
+                            onReject = { onRejectPending(account) },
+                            onSuspend = { onSetLifecycleStatus(account, AdminAccountStatus.SUSPENDED) },
+                            onUnlock = { onUnlockAccount(account) },
+                            onRequestResetPassword = { resettingAdmin = account },
+                            onRequestTempPassword = { tempPassAdmin = account },
+                            onRequestEditPermissions = { permissionsAdmin = account },
+                            onRequestConfigure = { configuringAdmin = account },
+                            onRequestDelete = { deletingAdmin = account },
+                            onViewLogs = { logsAdmin = account },
+                            onViewDetails = { detailsAdmin = account },
+                            onRequestShareInvite = { sharingInviteTarget = account }
+                        )
+                    }
                 }
             }
 
@@ -597,10 +763,12 @@ fun AdminManagementScreen(
 
         item { Spacer(modifier = Modifier.height(16.dp)) }
     }
+    }
 
     if (showCreateDialog) {
         CreateAdminDialog(
             onDismiss = { showCreateDialog = false },
+            existingAdmins = nonLegacyAdmins,
             onCreate = { user, display, email, role, pass, phone, perms ->
                 val rich = onCreateAdminWithDetails
                 if (rich != null) rich(user, display, email, role, pass, phone, perms)
@@ -620,14 +788,62 @@ fun AdminManagementScreen(
         )
     }
 
+    detailsAdmin?.let { target ->
+        val targetKey = target.accountKey.ifBlank { target.id }
+        val isMasterTarget = PicnicFinancialMath.isMasterSuperAdmin(target.email, target.username, targetKey)
+        val isSelfTarget = targetKey == currentAdmin.accountKey || (isMasterTarget && currentAdmin.isMainSuperAdmin)
+        AdminDetailsDialog(
+            target = target,
+            isSelf = isSelfTarget,
+            canManageTarget = canManageUsers && !isMasterTarget,
+            onDismiss = { detailsAdmin = null },
+            onEdit = {
+                detailsAdmin = null
+                configuringAdmin = target
+            },
+            onResetPassword = {
+                detailsAdmin = null
+                resettingAdmin = target
+            },
+            onEditPermissions = {
+                detailsAdmin = null
+                permissionsAdmin = target
+            },
+            onToggleActive = { active ->
+                detailsAdmin = null
+                onToggleActive(target, active)
+            },
+            onViewActivityLog = {
+                detailsAdmin = null
+                logsAdmin = target
+            },
+            onRequestDelete = {
+                detailsAdmin = null
+                deletingAdmin = target
+            }
+        )
+    }
+
     configuringAdmin?.let { target ->
         ConfigureAdminDialog(
             target = target,
+            existingAdmins = nonLegacyAdmins,
             onDismiss = { configuringAdmin = null },
             onSave = { display, email, newPassword, phone ->
                 val withPhone = onConfigureAdminWithPhone
                 if (withPhone != null) withPhone(target, display, email, newPassword, phone)
                 else onConfigureAdmin(target, display, email, newPassword)
+                configuringAdmin = null
+            },
+            onSaveFull = { newUser, display, email, newPassword, phone ->
+                val fullHandler = onConfigureAdminFull
+                if (fullHandler != null) {
+                    fullHandler(target, newUser, display, email, newPassword, phone)
+                } else {
+                    val withPhone = onConfigureAdminWithPhone
+                    if (withPhone != null) withPhone(target, display, email, newPassword, phone)
+                    else onConfigureAdmin(target, display, email, newPassword)
+                }
                 configuringAdmin = null
             }
         )
@@ -715,6 +931,143 @@ private fun GovernanceStatChip(label: String, value: String, modifier: Modifier 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun AdminAccountTableRow(
+    account: AdminAccount,
+    currentAdmin: AdminSession,
+    canManageUsers: Boolean,
+    onToggleActive: (AdminAccount, Boolean) -> Unit,
+    onApprove: () -> Unit,
+    onReject: () -> Unit,
+    onSuspend: () -> Unit,
+    onUnlock: () -> Unit,
+    onRequestResetPassword: () -> Unit,
+    onRequestTempPassword: () -> Unit,
+    onRequestEditPermissions: () -> Unit,
+    onRequestConfigure: () -> Unit,
+    onRequestDelete: () -> Unit,
+    onViewLogs: () -> Unit,
+    onViewDetails: () -> Unit,
+    onRequestShareInvite: () -> Unit = {}
+) {
+    val key = account.accountKey.ifBlank { account.id }
+    val isMasterTarget = PicnicFinancialMath.isMasterSuperAdmin(account.email, account.username, key)
+    val isSelf = key == currentAdmin.accountKey || (isMasterTarget && currentAdmin.isMainSuperAdmin)
+    val effectiveDisplayName = if (isMasterTarget) "biswo.py" else account.displayName.ifBlank { account.username }
+    val effectiveUsername = if (isMasterTarget) "biswo.py" else account.username
+    val effectiveRole = if (isMasterTarget) AdminRole.SUPER_ADMIN else AdminRole.ADMIN
+    val statusEnum = account.statusEnum
+    val dateFmt = remember { SimpleDateFormat("MMM dd, yyyy", Locale.US) }
+
+    val (statusBg, statusFg) = when (statusEnum) {
+        AdminAccountStatus.ACTIVE -> MeadowEmeraldContainer to MeadowEmerald
+        AdminAccountStatus.PENDING -> HarvestAmberContainer to HarvestAmber
+        AdminAccountStatus.INACTIVE -> BerryCrimsonContainer to BerryCrimson
+        AdminAccountStatus.SUSPENDED -> HarvestAmberContainer to BerryCrimson
+        AdminAccountStatus.REJECTED -> BerryCrimsonContainer to BerryCrimson
+    }
+
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onViewDetails)
+            .testTag("admin_card_$key")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1.4f)) {
+                Text(effectiveDisplayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("@$effectiveUsername", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Column(modifier = Modifier.weight(1.4f)) {
+                Text(account.email.ifBlank { "Any Google email" }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (account.phone.isNotBlank()) {
+                    Text(account.phone, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AdminRoleBadge(effectiveRole)
+                StatusPill(label = statusEnum.label, bg = statusBg, fg = statusFg)
+            }
+            Text(
+                text = account.createdAt?.toDate()?.let { dateFmt.format(it) } ?: "Just now",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(0.9f)
+            )
+            FlowRow(
+                modifier = Modifier.weight(1.8f),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                IconButton(onClick = onViewDetails, modifier = Modifier.testTag("view_details_$key")) {
+                    Icon(Icons.Rounded.Visibility, contentDescription = "View admin details")
+                }
+                if (canManageUsers && !isSelf && !isMasterTarget && !account.isSoftDeleted) {
+                    Switch(
+                        checked = statusEnum == AdminAccountStatus.ACTIVE && account.active,
+                        onCheckedChange = { onToggleActive(account, it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ForestPrimary),
+                        modifier = Modifier.testTag("toggle_active_$key")
+                    )
+                    IconButton(onClick = onRequestConfigure, modifier = Modifier.testTag("configure_admin_$key")) {
+                        Icon(Icons.Rounded.Edit, contentDescription = "Configure admin", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(onClick = onRequestEditPermissions, modifier = Modifier.testTag("edit_permissions_$key")) {
+                        Icon(Icons.Rounded.Security, contentDescription = "Edit permissions", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(onClick = onRequestResetPassword, modifier = Modifier.testTag("reset_password_$key")) {
+                        Icon(Icons.Rounded.LockReset, contentDescription = "Reset password", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(onClick = onRequestTempPassword, modifier = Modifier.testTag("temp_password_$key")) {
+                        Icon(Icons.Rounded.Key, contentDescription = "Generate temporary password", tint = adaptiveAmberColor())
+                    }
+                    IconButton(onClick = onViewLogs, modifier = Modifier.testTag("activity_log_$key")) {
+                        Icon(Icons.Rounded.History, contentDescription = "View activity log")
+                    }
+                    IconButton(onClick = onRequestShareInvite, modifier = Modifier.testTag("invite_admin_$key")) {
+                        Icon(Icons.Rounded.Share, contentDescription = "Share invite link", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(onClick = onRequestDelete, modifier = Modifier.testTag("delete_admin_$key")) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete admin", tint = adaptiveCrimsonColor())
+                    }
+                    if (statusEnum == AdminAccountStatus.PENDING) {
+                        TextButton(onClick = onApprove, modifier = Modifier.height(48.dp).testTag("approve_admin_$key")) {
+                            Text("Approve", color = adaptiveEmeraldColor())
+                        }
+                        TextButton(onClick = onReject, modifier = Modifier.height(48.dp).testTag("reject_admin_$key")) {
+                            Text("Reject", color = adaptiveCrimsonColor())
+                        }
+                    } else if (statusEnum != AdminAccountStatus.SUSPENDED) {
+                        TextButton(onClick = onSuspend, modifier = Modifier.height(48.dp).testTag("suspend_admin_$key")) {
+                            Text("Suspend", color = adaptiveAmberColor())
+                        }
+                    }
+                    if (account.isLockedNow) {
+                        TextButton(onClick = onUnlock, modifier = Modifier.height(48.dp).testTag("unlock_admin_$key")) {
+                            Text("Unlock")
+                        }
+                    }
+                } else {
+                    IconButton(onClick = onViewLogs, modifier = Modifier.testTag("activity_log_$key")) {
+                        Icon(Icons.Rounded.History, contentDescription = "View activity log")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun AdminAccountCard(
     account: AdminAccount,
     currentAdmin: AdminSession,
@@ -730,6 +1083,7 @@ private fun AdminAccountCard(
     onRequestConfigure: () -> Unit,
     onRequestDelete: () -> Unit,
     onViewLogs: () -> Unit,
+    onViewDetails: () -> Unit = {},
     onRequestShareInvite: () -> Unit = {}
 ) {
     val key = account.accountKey.ifBlank { account.id }
@@ -749,19 +1103,23 @@ private fun AdminAccountCard(
         AdminAccountStatus.SUSPENDED -> HarvestAmberContainer to BerryCrimson
         AdminAccountStatus.REJECTED -> BerryCrimsonContainer to BerryCrimson
     }
+    val cardContainer = if (effectiveRole == AdminRole.SUPER_ADMIN) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f).compositeOver(MaterialTheme.colorScheme.surface)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
 
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (effectiveRole == AdminRole.SUPER_ADMIN) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.36f)
-            } else {
-                MaterialTheme.colorScheme.surface
-            },
+            containerColor = cardContainer,
             contentColor = MaterialTheme.colorScheme.onSurface
         ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)),
-        modifier = Modifier.fillMaxWidth().testTag("admin_card_$key")
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onViewDetails)
+            .testTag("admin_card_$key")
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -793,7 +1151,7 @@ private fun AdminAccountCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Registered: ${account.createdAt?.toDate()?.let { dateFmt.format(it) } ?: "Legacy"}" +
+                        text = "Registered: ${account.createdAt?.toDate()?.let { dateFmt.format(it) } ?: "Just now"}" +
                             if (!isMasterTarget) " • Under Super Admin biswo.py" else "",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -875,14 +1233,17 @@ private fun AdminAccountCard(
                         colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ForestPrimary),
                         modifier = Modifier.testTag("toggle_active_$key")
                     )
+                    IconButton(onClick = onViewDetails, modifier = Modifier.testTag("view_details_$key")) {
+                        Icon(Icons.Rounded.Visibility, contentDescription = "View admin details", tint = MaterialTheme.colorScheme.primary)
+                    }
                     IconButton(onClick = onRequestEditPermissions, modifier = Modifier.testTag("edit_permissions_$key")) {
-                        Icon(Icons.Rounded.Security, contentDescription = "Edit permissions", tint = ForestPrimary)
+                        Icon(Icons.Rounded.Security, contentDescription = "Edit permissions", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = onRequestResetPassword, modifier = Modifier.testTag("reset_password_$key")) {
                         Icon(Icons.Rounded.LockReset, contentDescription = "Reset password", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = onRequestTempPassword, modifier = Modifier.testTag("temp_password_$key")) {
-                        Icon(Icons.Rounded.Key, contentDescription = "Generate temporary password", tint = HarvestAmber)
+                        Icon(Icons.Rounded.Key, contentDescription = "Generate temporary password", tint = adaptiveAmberColor())
                     }
                     IconButton(onClick = onViewLogs, modifier = Modifier.testTag("activity_log_$key")) {
                         Icon(Icons.Rounded.History, contentDescription = "View activity log")
@@ -891,7 +1252,7 @@ private fun AdminAccountCard(
                         Icon(Icons.Rounded.Edit, contentDescription = "Configure admin", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = onRequestShareInvite, modifier = Modifier.testTag("invite_admin_$key")) {
-                        Icon(Icons.Rounded.Share, contentDescription = "Share invite link", tint = ForestPrimary)
+                        Icon(Icons.Rounded.Share, contentDescription = "Share invite link", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = onRequestDelete, modifier = Modifier.testTag("delete_admin_$key")) {
                         Icon(Icons.Rounded.Delete, contentDescription = "Delete admin", tint = adaptiveCrimsonColor())
@@ -900,20 +1261,20 @@ private fun AdminAccountCard(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (statusEnum == AdminAccountStatus.PENDING) {
                         TextButton(onClick = onApprove, modifier = Modifier.height(48.dp).testTag("approve_admin_$key")) {
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MeadowEmerald, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = adaptiveEmeraldColor(), modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Approve", color = MeadowEmerald)
+                            Text("Approve", color = adaptiveEmeraldColor())
                         }
                         TextButton(onClick = onReject, modifier = Modifier.height(48.dp).testTag("reject_admin_$key")) {
-                            Icon(Icons.Rounded.Block, contentDescription = null, tint = BerryCrimson, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Block, contentDescription = null, tint = adaptiveCrimsonColor(), modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Reject", color = BerryCrimson)
+                            Text("Reject", color = adaptiveCrimsonColor())
                         }
                     } else if (statusEnum != AdminAccountStatus.SUSPENDED) {
                         TextButton(onClick = onSuspend, modifier = Modifier.height(48.dp).testTag("suspend_admin_$key")) {
-                            Icon(Icons.Rounded.PauseCircle, contentDescription = null, tint = HarvestAmber, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.PauseCircle, contentDescription = null, tint = adaptiveAmberColor(), modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Suspend", color = HarvestAmber)
+                            Text("Suspend", color = adaptiveAmberColor())
                         }
                     }
                     if (account.isLockedNow) {
@@ -926,6 +1287,11 @@ private fun AdminAccountCard(
                 }
             } else {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onViewDetails, modifier = Modifier.height(48.dp).testTag("view_details_$key")) {
+                        Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Details")
+                    }
                     TextButton(onClick = onViewLogs, modifier = Modifier.height(48.dp).testTag("activity_log_$key")) {
                         Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))

@@ -1,10 +1,14 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.example.data.remote.TrustedDeviceRecord
 import com.example.data.remote.TrustedDeviceRepository
 import com.example.data.remote.TrustedDeviceStatus
@@ -34,16 +38,19 @@ class ThemeAndTrustedDeviceUnitTest {
 
     @Test
     fun allFourThemes_haveDistinctPalettesAndSafeFallback() {
-        assertEquals(listOf(AppTheme.FOREST, AppTheme.ROSE, AppTheme.LAVENDER, AppTheme.TULIP), AppTheme.entries)
+        assertEquals(listOf(AppTheme.FOREST, AppTheme.ROSE, AppTheme.LAVENDER, AppTheme.TULIP), AppTheme.entries.take(4))
+        assertEquals(16, AppTheme.entries.size)
         assertEquals(AppTheme.FOREST, AppTheme.fromId("forest"))
         assertEquals(AppTheme.ROSE, AppTheme.fromId("ROSE"))
         assertEquals(AppTheme.TULIP, AppTheme.fromId("tulip"))
+        assertEquals(AppTheme.VINTAGE_LOVE_LETTERS, AppTheme.fromId("vintage_love_letters"))
+        assertEquals(AppTheme.MIDNIGHT_ROMANCE, AppTheme.fromId("midnight_romance"))
         assertEquals(AppTheme.LAVENDER, AppTheme.fromId("unknown_theme"))
 
         val lightPrimaries = AppTheme.entries.map { paletteFor(it).lightScheme.primary }.toSet()
         val darkPrimaries = AppTheme.entries.map { paletteFor(it).darkScheme.primary }.toSet()
-        assertEquals(4, lightPrimaries.size)
-        assertEquals(4, darkPrimaries.size)
+        assertEquals(16, lightPrimaries.size)
+        assertEquals(16, darkPrimaries.size)
     }
 
     @Test
@@ -53,7 +60,9 @@ class ThemeAndTrustedDeviceUnitTest {
 
         composeRule.setContent {
             PicnicPlannerTheme(darkTheme = true, appTheme = AppTheme.FOREST) {
-                androidx.compose.foundation.layout.Column {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
                     ThemePickerGrid(
                         selectedTheme = AppTheme.FOREST,
                         onSelectTheme = { pickedInGrid = it }
@@ -68,11 +77,11 @@ class ThemeAndTrustedDeviceUnitTest {
         composeRule.waitForIdle()
 
         AppTheme.entries.forEach { theme ->
-            composeRule.onNodeWithTag("theme_option_${theme.id}").assertIsDisplayed().performClick()
+            composeRule.onNodeWithTag("theme_option_${theme.id}").performScrollTo().performClick()
             assertEquals(theme, pickedInGrid)
         }
         AppTheme.entries.forEach { theme ->
-            composeRule.onNodeWithTag("auth_theme_chip_${theme.id}").assertIsDisplayed().performClick()
+            composeRule.onNodeWithTag("auth_theme_chip_${theme.id}").performScrollTo().performClick()
             assertEquals(theme, pickedInChips)
         }
     }

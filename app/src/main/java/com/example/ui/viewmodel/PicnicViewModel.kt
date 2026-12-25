@@ -76,6 +76,9 @@ class PicnicViewModel(
     private val _busy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _busy.asStateFlow()
 
+    private val _refreshingAdmins = MutableStateFlow(false)
+    val isRefreshingAdmins: StateFlow<Boolean> = _refreshingAdmins.asStateFlow()
+
     private val _feedback = MutableStateFlow<String?>(null)
     val feedback: StateFlow<String?> = _feedback.asStateFlow()
 
@@ -109,6 +112,7 @@ class PicnicViewModel(
             }
         } else if (currentAdmin.isMainSuperAdmin) {
             refreshTrustedDeviceStatus()
+            refreshAdminAccounts(showFeedback = false)
         }
     }
 
@@ -431,6 +435,22 @@ class PicnicViewModel(
         }
     }
 
+    fun refreshAdminAccounts(showFeedback: Boolean = false) {
+        if (!currentAdmin.isMainSuperAdmin) return
+        viewModelScope.launch {
+            _refreshingAdmins.value = true
+            val res = adminAuthRepo.refreshAdminAccounts()
+            _refreshingAdmins.value = false
+            res.onSuccess { list ->
+                if (showFeedback) {
+                    _feedback.value = "Synced ${list.size} admin record(s) from database."
+                }
+            }.onFailure { err ->
+                _errorBanner.value = err.localizedMessage ?: "Failed to refresh admin accounts."
+            }
+        }
+    }
+
     fun configureAdminAccount(
         target: AdminAccount,
         displayName: String,
@@ -440,6 +460,28 @@ class PicnicViewModel(
     ) {
         runAction("Updated configuration for '${target.username}'.") {
             adminAuthRepo.updateAdminConfiguration(currentAdmin, target, displayName, email, newPassword, phone)
+        }
+    }
+
+    fun configureAdminAccountFull(
+        target: AdminAccount,
+        newUsername: String,
+        displayName: String,
+        email: String,
+        newPassword: String?,
+        phone: String = target.phone
+    ) {
+        val label = newUsername.trim().ifBlank { target.username }
+        runAction("Updated admin '@$label'.") {
+            adminAuthRepo.updateAdminConfiguration(
+                currentAdmin = currentAdmin,
+                target = target,
+                displayName = displayName,
+                email = email,
+                newPassword = newPassword,
+                phone = phone,
+                newUsername = newUsername
+            )
         }
     }
 

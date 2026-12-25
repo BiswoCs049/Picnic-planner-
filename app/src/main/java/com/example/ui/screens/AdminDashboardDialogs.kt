@@ -6,6 +6,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LockReset
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -64,20 +67,26 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ActivityLog
 import com.example.data.model.AdminAccount
+import com.example.data.model.AdminAccountStatus
 import com.example.data.model.AdminPermission
 import com.example.data.model.AdminRole
+import com.example.data.model.PicnicFinancialMath
 import com.example.data.model.TemporaryPasswordResult
 import com.example.data.remote.AdminGovernanceMigration
 import com.example.data.security.PasswordHasher
+import com.example.ui.components.AdminRoleBadge
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.BerryCrimson
+import com.example.ui.theme.BerryCrimsonContainer
 import com.example.ui.theme.ForestPrimary
-import com.example.util.InviteLinkHelper
-import com.example.util.InviteMode
-import com.example.util.QrCodeGenerator
 import com.example.ui.theme.HarvestAmber
 import com.example.ui.theme.HarvestAmberContainer
 import com.example.ui.theme.MeadowEmerald
 import com.example.ui.theme.MeadowEmeraldContainer
+import com.example.ui.theme.adaptiveCrimsonColor
+import com.example.util.InviteLinkHelper
+import com.example.util.InviteMode
+import com.example.util.QrCodeGenerator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -85,7 +94,8 @@ import java.util.Locale
 @Composable
 fun CreateAdminDialog(
     onDismiss: () -> Unit,
-    onCreate: (String, String, String, AdminRole, String, String, List<String>) -> Unit
+    onCreate: (String, String, String, AdminRole, String, String, List<String>) -> Unit,
+    existingAdmins: List<AdminAccount> = emptyList()
 ) {
     var username by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
@@ -93,6 +103,22 @@ fun CreateAdminDialog(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var selectedPermissions by remember { mutableStateOf(AdminPermission.DEFAULT_STANDARD_KEYS.toSet()) }
+
+    val cleanUsername = username.trim()
+    val candidateKey = PicnicFinancialMath.normalizeAccountKey(cleanUsername)
+    val cleanEmail = email.trim().lowercase()
+    val isUsernameShort = username.isNotEmpty() && (candidateKey.length < 3 || !cleanUsername.any { it.isLetterOrDigit() })
+    val isReservedSuper = cleanUsername.isNotEmpty() && PicnicFinancialMath.isMasterSuperAdmin(cleanEmail, cleanUsername, candidateKey)
+    val isDuplicateUsername = candidateKey.length >= 3 && existingAdmins.any { acct ->
+        val existingKey = acct.accountKey.ifBlank { acct.id }
+        existingKey == candidateKey ||
+            acct.username.trim().equals(cleanUsername, ignoreCase = true) ||
+            PicnicFinancialMath.normalizeAccountKey(acct.username) == candidateKey
+    }
+    val isEmailMalformed = cleanEmail.isNotEmpty() && (!cleanEmail.contains("@") || !cleanEmail.substringAfter("@").contains("."))
+    val isDuplicateEmail = cleanEmail.isNotEmpty() && existingAdmins.any { acct ->
+        acct.email.trim().equals(cleanEmail, ignoreCase = true)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -112,10 +138,13 @@ fun CreateAdminDialog(
                     value = username,
                     onValueChange = { username = it },
                     label = { Text("Username (3+ chars) *") },
-                    isError = username.isNotEmpty() && username.trim().length < 3,
-                    supportingText = if (username.isNotEmpty() && username.trim().length < 3) {
-                        { Text("Username must be at least 3 characters") }
-                    } else null,
+                    isError = isUsernameShort || isDuplicateUsername || isReservedSuper,
+                    supportingText = when {
+                        isReservedSuper -> { { Text("Reserved for Sole Super Admin (biswo.py)") } }
+                        isDuplicateUsername -> { { Text("Username '$cleanUsername' is already taken") } }
+                        isUsernameShort -> { { Text("Username must be at least 3 letters/digits") } }
+                        else -> null
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("new_admin_username")
                 )
@@ -134,17 +163,17 @@ fun CreateAdminDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("new_admin_phone")
                 )
-                val emailTrim = email.trim()
-                val isEmailMalformed = emailTrim.isNotEmpty() && (!emailTrim.contains("@") || !emailTrim.substringAfter("@").contains("."))
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
                     label = { Text("Google Email (optional lock)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    isError = isEmailMalformed,
-                    supportingText = if (isEmailMalformed) {
-                        { Text("Enter a valid Google email or leave blank") }
-                    } else null,
+                    isError = isEmailMalformed || isDuplicateEmail,
+                    supportingText = when {
+                        isDuplicateEmail -> { { Text("Email '$cleanEmail' is already bound to another admin") } }
+                        isEmailMalformed -> { { Text("Enter a valid Google email or leave blank") } }
+                        else -> null
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("new_admin_email")
                 )
@@ -201,8 +230,8 @@ fun CreateAdminDialog(
             }
         },
         confirmButton = {
-            val cleanEmail = email.trim()
-            val emailValid = cleanEmail.isEmpty() || (cleanEmail.contains("@") && cleanEmail.substringAfter("@").contains("."))
+            val usernameValid = candidateKey.length in 3..40 && cleanUsername.any { it.isLetterOrDigit() } && !isDuplicateUsername && !isReservedSuper
+            val emailValid = (cleanEmail.isEmpty() || !isEmailMalformed) && !isDuplicateEmail
             Button(
                 onClick = {
                     onCreate(
@@ -215,7 +244,7 @@ fun CreateAdminDialog(
                         selectedPermissions.toList()
                     )
                 },
-                enabled = username.trim().length >= 3 && displayName.trim().isNotEmpty() && password.length >= 6 && emailValid,
+                enabled = usernameValid && displayName.trim().isNotEmpty() && password.length >= 6 && emailValid,
                 modifier = Modifier.testTag("confirm_create_admin")
             ) {
                 Text("Create")
@@ -231,31 +260,71 @@ fun CreateAdminDialog(
 fun ConfigureAdminDialog(
     target: AdminAccount,
     onDismiss: () -> Unit,
-    onSave: (String, String, String?, String) -> Unit
+    onSave: (String, String, String?, String) -> Unit,
+    existingAdmins: List<AdminAccount> = emptyList(),
+    onSaveFull: ((String, String, String, String?, String) -> Unit)? = null
 ) {
+    var username by remember(target.accountKey) { mutableStateOf(target.username) }
     var displayName by remember(target.accountKey) { mutableStateOf(target.displayName) }
     var phone by remember(target.accountKey) { mutableStateOf(target.phone) }
     var email by remember(target.accountKey) { mutableStateOf(target.email) }
     var newPassword by remember(target.accountKey) { mutableStateOf("") }
 
-    val cleanEmail = email.trim()
-    val emailValid = cleanEmail.isEmpty() || (cleanEmail.contains("@") && cleanEmail.substringAfter("@").contains("."))
+    val oldKey = target.accountKey.ifBlank { target.id }
+    val cleanUsername = username.trim()
+    val candidateKey = PicnicFinancialMath.normalizeAccountKey(cleanUsername)
+    val cleanEmail = email.trim().lowercase()
+    val isUsernameShort = candidateKey.length !in 3..40 || !cleanUsername.any { it.isLetterOrDigit() }
+    val isReservedSuper = PicnicFinancialMath.isMasterSuperAdmin(cleanEmail, cleanUsername, candidateKey)
+    val isDuplicateUsername = candidateKey.isNotEmpty() && existingAdmins.any { acct ->
+        val otherKey = acct.accountKey.ifBlank { acct.id }
+        otherKey != oldKey && (
+            otherKey == candidateKey ||
+                acct.username.trim().equals(cleanUsername, ignoreCase = true) ||
+                PicnicFinancialMath.normalizeAccountKey(acct.username) == candidateKey
+            )
+    }
+    val isEmailMalformed = cleanEmail.isNotEmpty() && (!cleanEmail.contains("@") || !cleanEmail.substringAfter("@").contains("."))
+    val isDuplicateEmail = cleanEmail.isNotEmpty() && existingAdmins.any { acct ->
+        val otherKey = acct.accountKey.ifBlank { acct.id }
+        otherKey != oldKey && acct.email.trim().equals(cleanEmail, ignoreCase = true)
+    }
     val passwordValid = newPassword.isEmpty() || newPassword.length >= 6
-    val canSave = displayName.trim().isNotEmpty() && emailValid && passwordValid
+    val canSave = !isUsernameShort &&
+        !isDuplicateUsername &&
+        !isReservedSuper &&
+        displayName.trim().isNotEmpty() &&
+        !isEmailMalformed &&
+        !isDuplicateEmail &&
+        passwordValid
 
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Edit, contentDescription = null, tint = ForestPrimary) },
-        title = { Text("Configure @${target.username}") },
+        title = { Text("Edit Admin @${target.username}") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    "Manage this admin's profile, phone, optional Google email lock, or reset their password under biswo.py.",
+                    "Update this admin's username, full name, phone, Google email lock, or reset their password under biswo.py.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text("Username (3+ chars) *") },
+                    isError = isUsernameShort || isDuplicateUsername || isReservedSuper,
+                    supportingText = when {
+                        isReservedSuper -> { { Text("Reserved for Sole Super Admin (biswo.py)") } }
+                        isDuplicateUsername -> { { Text("Username '$cleanUsername' is already used by another admin") } }
+                        isUsernameShort -> { { Text("Username must be at least 3 letters/digits") } }
+                        else -> null
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("edit_admin_username")
                 )
                 OutlinedTextField(
                     value = displayName,
@@ -277,6 +346,12 @@ fun ConfigureAdminDialog(
                     onValueChange = { email = it },
                     label = { Text("Google Email (optional lock)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    isError = isEmailMalformed || isDuplicateEmail,
+                    supportingText = when {
+                        isDuplicateEmail -> { { Text("Email '$cleanEmail' is already used by another admin") } }
+                        isEmailMalformed -> { { Text("Enter a valid Google email or leave blank") } }
+                        else -> null
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("edit_admin_email")
                 )
@@ -285,6 +360,10 @@ fun ConfigureAdminDialog(
                     onValueChange = { newPassword = it },
                     label = { Text("Reset Password (leave blank to keep)") },
                     visualTransformation = PasswordVisualTransformation(),
+                    isError = !passwordValid,
+                    supportingText = if (!passwordValid) {
+                        { Text("Password must be at least 6 characters") }
+                    } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("edit_admin_password")
                 )
@@ -292,7 +371,14 @@ fun ConfigureAdminDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(displayName, email, newPassword.takeIf { it.isNotBlank() }, phone) },
+                onClick = {
+                    val passwordOrNull = newPassword.takeIf { it.isNotBlank() }
+                    if (onSaveFull != null) {
+                        onSaveFull(cleanUsername, displayName, email, passwordOrNull, phone)
+                    } else {
+                        onSave(displayName, email, passwordOrNull, phone)
+                    }
+                },
                 enabled = canSave,
                 modifier = Modifier.testTag("confirm_configure_admin")
             ) {
@@ -303,6 +389,176 @@ fun ConfigureAdminDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AdminDetailsDialog(
+    target: AdminAccount,
+    isSelf: Boolean,
+    canManageTarget: Boolean,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onResetPassword: () -> Unit,
+    onEditPermissions: () -> Unit,
+    onToggleActive: (Boolean) -> Unit,
+    onViewActivityLog: () -> Unit,
+    onRequestDelete: () -> Unit
+) {
+    val key = target.accountKey.ifBlank { target.id }
+    val dateFmt = remember { SimpleDateFormat("MMM dd, yyyy • HH:mm", Locale.US) }
+    val registeredText = target.createdAt?.toDate()?.let { dateFmt.format(it) } ?: "Registered"
+    val updatedText = target.updatedAt?.toDate()?.let { dateFmt.format(it) } ?: "Not updated"
+    val lastLoginText = target.lastLoginAt?.toDate()?.let { dateFmt.format(it) } ?: "Never"
+    val statusEnum = target.statusEnum
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = ForestPrimary) },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${target.effectiveDisplayName}${if (isSelf) " (You)" else ""}")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AdminRoleBadge(target.roleEnum)
+                    StatusPill(
+                        label = statusEnum.label,
+                        bg = if (statusEnum == AdminAccountStatus.ACTIVE) MeadowEmeraldContainer else BerryCrimsonContainer,
+                        fg = if (statusEnum == AdminAccountStatus.ACTIVE) MeadowEmerald else BerryCrimson
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .testTag("admin_details_dialog"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AdminDetailField("Username", "@${target.effectiveUsername}")
+                AdminDetailField("Account ID", key)
+                AdminDetailField("Full Name", target.effectiveDisplayName)
+                AdminDetailField("Google Email", target.email.ifBlank { "Not bound (any verified Google email)" })
+                AdminDetailField("Phone", target.phone.ifBlank { "Not provided" })
+                AdminDetailField(
+                    "Session Link",
+                    if (target.linkedUid.isNotBlank()) "Linked (${target.linkedUid.take(10)}…)" else "Pending First Sign-In"
+                )
+                AdminDetailField("Registration Date", registeredText)
+                AdminDetailField("Last Updated", updatedText)
+                AdminDetailField(
+                    "Last Login",
+                    lastLoginText + if (target.lastLoginClient.isNotBlank()) " • ${target.lastLoginClient}" else ""
+                )
+                AdminDetailField(
+                    "Security",
+                    "${PasswordHasher.MASKED_PASSWORD_DISPLAY} (${PasswordHasher.PASSWORD_HASHED_LABEL})" +
+                        if (target.mustChangePassword) " • Forced reset on next login" else ""
+                )
+                AdminDetailField("Created By", target.createdByUsername.ifBlank { "biswo.py" })
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                Text(
+                    text = "Permissions (${target.effectivePermissions.size}/${AdminPermission.entries.size})",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    target.effectivePermissions.forEach { permKey ->
+                        StatusPill(
+                            label = AdminPermission.fromKey(permKey)?.label ?: permKey,
+                            bg = MaterialTheme.colorScheme.surfaceVariant,
+                            fg = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (canManageTarget && !isSelf && !target.isSoftDeleted) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onEdit,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("details_edit_admin_button")
+                        ) {
+                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Edit Profile")
+                        }
+                        OutlinedButton(
+                            onClick = onEditPermissions,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("details_permissions_admin_button")
+                        ) {
+                            Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Permissions")
+                        }
+                        OutlinedButton(
+                            onClick = onResetPassword,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("details_reset_password_button")
+                        ) {
+                            Icon(Icons.Rounded.LockReset, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Reset Password")
+                        }
+                        OutlinedButton(
+                            onClick = { onToggleActive(!(statusEnum == AdminAccountStatus.ACTIVE && target.active)) },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("details_toggle_active_button")
+                        ) {
+                            Text(if (statusEnum == AdminAccountStatus.ACTIVE && target.active) "Deactivate" else "Activate")
+                        }
+                        OutlinedButton(
+                            onClick = onRequestDelete,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("details_delete_admin_button")
+                        ) {
+                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = adaptiveCrimsonColor(), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Delete", color = adaptiveCrimsonColor())
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    onClick = onViewActivityLog,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("details_view_logs_button")
+                ) {
+                    Text("Activity Log")
+                }
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("details_close_button")
+                ) {
+                    Text("Close")
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun AdminDetailField(label: String, value: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
 }
 
 @Composable

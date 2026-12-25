@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -701,5 +702,114 @@ class AdminSiteCrudUnitTest {
         composeRule.onNodeWithTag("admin_card_subham").assertIsDisplayed()
         composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admin_card_anita_wait"))
         composeRule.onNodeWithTag("admin_card_anita_wait").assertIsDisplayed()
+    }
+
+    @Test
+    fun biswoEditsUsernameEmailViewsDetailsValidatesDuplicatesAndSeesCountersAndBanners() {
+        var admins by mutableStateOf(
+            listOf(
+                biswoAccount(),
+                sampleOtherAdmin(
+                    key = "maya_coord",
+                    displayName = "Maya Coordinator",
+                    email = "maya@example.com",
+                    status = AdminAccountStatus.ACTIVE
+                ),
+                sampleOtherAdmin(
+                    key = "rohan_idle",
+                    displayName = "Rohan Inactive",
+                    email = "rohan@example.com",
+                    status = AdminAccountStatus.INACTIVE,
+                    active = false
+                ),
+                sampleOtherAdmin(
+                    key = "sita_wait",
+                    displayName = "Sita Pending",
+                    email = "sita@example.com",
+                    status = AdminAccountStatus.PENDING,
+                    active = false
+                )
+            )
+        )
+        var refreshTapped = false
+
+        composeRule.setContent {
+            PicnicPlannerTheme {
+                AdminManagementScreen(
+                    data = buildAdminOnlyState(admins),
+                    currentAdmin = biswoSession(),
+                    onCreateAdmin = { _, _, _, _, _ -> },
+                    onConfigureAdminFull = { target, newUser, display, email, _, phone ->
+                        val newKey = PicnicFinancialMath.normalizeAccountKey(newUser)
+                        admins = admins.map { acct ->
+                            if (acct.accountKey == target.accountKey) {
+                                acct.copy(
+                                    id = newKey,
+                                    accountKey = newKey,
+                                    username = newUser,
+                                    displayName = display.trim(),
+                                    email = email.trim().lowercase(),
+                                    phone = phone.trim()
+                                )
+                            } else acct
+                        }
+                    },
+                    onToggleActive = { _, _ -> },
+                    onDeleteAdmin = {},
+                    onChangePassword = { _, _ -> },
+                    isLoading = true,
+                    feedbackMessage = "Admin saved cleanly",
+                    onRefresh = { refreshTapped = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Loading indicator & feedback banner & Total(4)/Active(2)/Inactive(1)/Pending(1) counters
+        composeRule.onNodeWithTag("admin_loading_indicator").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_success_banner").assertIsDisplayed()
+        composeRule.onNodeWithText("Admin saved cleanly").assertIsDisplayed()
+        composeRule.onNodeWithTag("stat_total_admins").assertIsDisplayed()
+        composeRule.onNodeWithText("Total Admins").assertIsDisplayed()
+        composeRule.onNodeWithTag("stat_inactive_admins").assertIsDisplayed()
+        composeRule.onNodeWithText("Inactive").assertIsDisplayed()
+
+        // Refresh button invokes refresh callback
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("refresh_admins_button"))
+        composeRule.onNodeWithTag("refresh_admins_button").performClick()
+        assertTrue(refreshTapped)
+
+        // Duplicate username and email prevention in CreateAdminDialog
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("create_admin_button"))
+        composeRule.onNodeWithTag("create_admin_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("new_admin_username").performScrollTo().performTextInput("maya_coord")
+        composeRule.onNodeWithTag("new_admin_display_name").performScrollTo().performTextInput("Dup User")
+        composeRule.onNodeWithTag("new_admin_email").performScrollTo().performTextInput("MAYA@EXAMPLE.COM")
+        composeRule.onNodeWithTag("new_admin_password").performScrollTo().performTextInput("StrongPass1")
+        composeRule.onNodeWithText("Username 'maya_coord' is already taken").assertExists()
+        composeRule.onNodeWithText("Email 'maya@example.com' is already bound to another admin").assertExists()
+        composeRule.onNodeWithTag("confirm_create_admin").assertIsNotEnabled()
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitForIdle()
+
+        // View Individual Details -> Edit -> change username & email
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("view_details_maya_coord"))
+        composeRule.onNodeWithTag("view_details_maya_coord").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("admin_details_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("details_edit_admin_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("edit_admin_username").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("edit_admin_username").performTextInput("maya_lead")
+        composeRule.onNodeWithTag("edit_admin_email").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("edit_admin_email").performTextInput("maya.lead@example.com")
+        composeRule.onNodeWithTag("confirm_configure_admin").assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("admin_management_list").performScrollToNode(hasTestTag("admin_card_maya_lead"))
+        composeRule.onNodeWithTag("admin_card_maya_lead").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_card_maya_coord").assertDoesNotExist()
     }
 }
