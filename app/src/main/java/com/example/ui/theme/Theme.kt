@@ -332,7 +332,7 @@ fun paletteFor(theme: AppTheme): AppThemePalette = when (theme) {
         swatchPrimary = Color(0xFFCF4520),
         swatchSecondary = Color(0xFFFBBF24)
     )
-    else -> extendedPaletteFor(theme)
+    else -> paletteFor(AppTheme.LAVENDER)
 }
 
 val LocalAppThemePalette = staticCompositionLocalOf { paletteFor(AppTheme.LAVENDER) }

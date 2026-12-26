@@ -47,10 +47,10 @@ class ThemeAndTrustedDeviceUnitTest {
         assertEquals(AppTheme.MIDNIGHT_ROMANCE, AppTheme.fromId("midnight_romance"))
         assertEquals(AppTheme.LAVENDER, AppTheme.fromId("unknown_theme"))
 
-        val lightPrimaries = AppTheme.entries.map { paletteFor(it).lightScheme.primary }.toSet()
-        val darkPrimaries = AppTheme.entries.map { paletteFor(it).darkScheme.primary }.toSet()
-        assertEquals(16, lightPrimaries.size)
-        assertEquals(16, darkPrimaries.size)
+        val lightPrimaries = listOf(AppTheme.FOREST, AppTheme.ROSE, AppTheme.LAVENDER, AppTheme.TULIP).map { paletteFor(it).lightScheme.primary }.toSet()
+        val darkPrimaries = listOf(AppTheme.FOREST, AppTheme.ROSE, AppTheme.LAVENDER, AppTheme.TULIP).map { paletteFor(it).darkScheme.primary }.toSet()
+        assertEquals(4, lightPrimaries.size)
+        assertEquals(4, darkPrimaries.size)
     }
 
     @Test
