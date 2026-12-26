@@ -806,7 +806,7 @@ fun NavigationMapScreen(
                             onClick = { requestGpsOrUse() },
                             modifier = Modifier.testTag("map_use_gps_button")
                         ) {
-                            Icon(Icons.Rounded.MyLocation, contentDescription = "Use my GPS location", tint = ForestPrimary)
+                            Icon(Icons.Rounded.MyLocation, contentDescription = "Use my GPS location", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
 
@@ -915,7 +915,7 @@ fun NavigationMapScreen(
                                 Icon(
                                     if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                                     contentDescription = if (isSaved) "Remove saved destination" else "Save destination",
-                                    tint = if (isSaved) HarvestAmber else ForestPrimary
+                                    tint = if (isSaved) HarvestAmber else MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -977,7 +977,7 @@ fun NavigationMapScreen(
                                 onFeedback("Could not open Google Maps on this device.")
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestPrimary, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1078,7 +1078,7 @@ private fun RouteOptionCard(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    val borderColor = if (isSelected) ForestPrimary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    val borderColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
@@ -1128,7 +1128,7 @@ private fun RouteOptionCard(
                 Text(
                     text = NavigationMath.formatDuration(route.durationSeconds),
                     style = MaterialTheme.typography.titleMedium,
-                    color = ForestPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
             }

@@ -256,7 +256,7 @@ fun AdminManagementScreen(
     val activeCount = activeVisibleAdmins.count { it.statusEnum == AdminAccountStatus.ACTIVE && it.active }
     val pendingCount = activeVisibleAdmins.count { it.statusEnum == AdminAccountStatus.PENDING }
     val inactiveCount = activeVisibleAdmins.count {
-        it.statusEnum != AdminAccountStatus.ACTIVE && it.statusEnum != AdminAccountStatus.PENDING
+        !(it.statusEnum == AdminAccountStatus.ACTIVE && it.active) && it.statusEnum != AdminAccountStatus.PENDING
     }
     val hasActiveFilters = searchQuery.isNotBlank() || statusFilter != null || permissionFilter != null || dateFilter != AdminDateFilter.ALL
 
@@ -351,7 +351,7 @@ fun AdminManagementScreen(
         item {
             Card(
                 shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(containerColor = ForestDeep),
+                colors = CardDefaults.cardColors(containerColor = themePalette.heroGradient.first()),
                 elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -381,7 +381,7 @@ fun AdminManagementScreen(
                             Text(
                                 "Master governance console. Only biswo.py controls accounts, passwords, and permissions.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = SageSoft.copy(alpha = 0.92f)
+                                color = Color.White.copy(alpha = 0.88f)
                             )
                         }
                     }
@@ -434,7 +434,7 @@ fun AdminManagementScreen(
                         Button(
                             onClick = { showCreateDialog = true },
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestPrimary, contentColor = Color.White),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                             modifier = Modifier.weight(1f).height(48.dp).testTag("create_admin_button")
                         ) {
                             Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -924,7 +924,7 @@ private fun GovernanceStatChip(label: String, value: String, modifier: Modifier 
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(value, style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = SageSoft.copy(alpha = 0.88f), maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.88f), maxLines = 1)
         }
     }
 }
@@ -1015,7 +1015,7 @@ private fun AdminAccountTableRow(
                     Switch(
                         checked = statusEnum == AdminAccountStatus.ACTIVE && account.active,
                         onCheckedChange = { onToggleActive(account, it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ForestPrimary),
+                        colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.onPrimary, checkedTrackColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.testTag("toggle_active_$key")
                     )
                     IconButton(onClick = onRequestConfigure, modifier = Modifier.testTag("configure_admin_$key")) {
@@ -1125,7 +1125,7 @@ private fun AdminAccountCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier.size(42.dp).clip(CircleShape).background(
-                        if (effectiveRole == AdminRole.SUPER_ADMIN) ForestDeep else MaterialTheme.colorScheme.primaryContainer
+                        if (effectiveRole == AdminRole.SUPER_ADMIN) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer
                     ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1133,7 +1133,7 @@ private fun AdminAccountCard(
                         text = effectiveDisplayName.trim().take(2).uppercase().ifBlank { "AD" },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = if (effectiveRole == AdminRole.SUPER_ADMIN) RoyalGold else MaterialTheme.colorScheme.onPrimaryContainer
+                        color = if (effectiveRole == AdminRole.SUPER_ADMIN) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -1230,7 +1230,7 @@ private fun AdminAccountCard(
                     Switch(
                         checked = statusEnum == AdminAccountStatus.ACTIVE && account.active,
                         onCheckedChange = { onToggleActive(account, it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ForestPrimary),
+                        colors = SwitchDefaults.colors(checkedThumbColor = MaterialTheme.colorScheme.onPrimary, checkedTrackColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.testTag("toggle_active_$key")
                     )
                     IconButton(onClick = onViewDetails, modifier = Modifier.testTag("view_details_$key")) {

@@ -102,6 +102,7 @@ fun SettingsScreen(
     }
     var newSharedKey by remember { mutableStateOf("") }
     var currencyExpanded by remember { mutableStateOf(false) }
+    var previewTheme by remember { mutableStateOf<AppTheme?>(null) }
     val currencies = listOf("$", "₹", "€", "£")
 
     val canManageWorkspace = PicnicFinancialMath.canManageAdmins(currentAdmin, data.settings?.superAdminUid)
@@ -219,7 +220,20 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     ThemePickerGrid(
                         selectedTheme = selectedTheme,
-                        onSelectTheme = onSelectTheme
+                        previewTheme = previewTheme,
+                        onPreviewTheme = { candidate ->
+                            previewTheme = if (candidate == selectedTheme) null else candidate
+                        },
+                        onSelectTheme = { chosen ->
+                            previewTheme = null
+                            onSelectTheme(chosen)
+                            onFeedback("Theme applied: ${chosen.label}")
+                        },
+                        onResetDefault = {
+                            previewTheme = null
+                            onSelectTheme(AppTheme.DEFAULT)
+                            onFeedback("Reset to default theme: ${AppTheme.DEFAULT.label}")
+                        }
                     )
                 }
             }

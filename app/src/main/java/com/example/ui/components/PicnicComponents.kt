@@ -97,7 +97,7 @@ fun KpiMetricCard(
     subtitle: String,
     icon: ImageVector,
     containerColor: Color = MaterialTheme.colorScheme.surface,
-    accentColor: Color = ForestPrimary,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -172,7 +172,7 @@ fun PaymentStatusBadge(status: PaymentStatus, modifier: Modifier = Modifier) {
 @Composable
 fun PicnicStatusBadge(status: PicnicStatus, modifier: Modifier = Modifier) {
     val (bg, fg) = when (status) {
-        PicnicStatus.UPCOMING -> SageSoft to ForestDeep
+        PicnicStatus.UPCOMING -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
         PicnicStatus.COMPLETED -> SkySlateContainer to SkySlate
         PicnicStatus.DRAFT -> HarvestAmberContainer to HarvestAmber
         PicnicStatus.CANCELLED -> BerryCrimsonContainer to BerryCrimson
@@ -183,8 +183,8 @@ fun PicnicStatusBadge(status: PicnicStatus, modifier: Modifier = Modifier) {
 @Composable
 fun AdminRoleBadge(role: AdminRole, modifier: Modifier = Modifier) {
     val (bg, fg) = when (role) {
-        AdminRole.SUPER_ADMIN -> ForestDeep to RoyalGold
-        AdminRole.ADMIN -> SageSoft to ForestDeep
+        AdminRole.SUPER_ADMIN -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+        AdminRole.ADMIN -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
     }
     StatusPill(label = role.label, bg = bg, fg = fg, modifier = modifier)
 }
@@ -295,6 +295,7 @@ fun CollectionProgressChartCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
+                val secondaryColor = MaterialTheme.colorScheme.secondary
                 Box(
                     modifier = Modifier.size(116.dp),
                     contentAlignment = Alignment.Center
@@ -309,7 +310,7 @@ fun CollectionProgressChartCard(
                             style = Stroke(width = stroke, cap = StrokeCap.Round)
                         )
                         drawArc(
-                            brush = Brush.sweepGradient(listOf(activeColor, SageMedium, activeColor)),
+                            brush = Brush.sweepGradient(listOf(activeColor, secondaryColor, activeColor)),
                             startAngle = -90f,
                             sweepAngle = animatedSweep,
                             useCenter = false,
@@ -375,7 +376,7 @@ fun ExpenseBreakdownChartCard(
     modifier: Modifier = Modifier
 ) {
     val palette = listOf(
-        ForestPrimary,
+        MaterialTheme.colorScheme.primary,
         MaterialTheme.colorScheme.secondary,
         adaptiveSkyColor(),
         adaptiveAmberColor(),
@@ -544,8 +545,8 @@ fun ConfirmActionDialog(
             Button(
                 onClick = onConfirm,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isDestructive) MaterialTheme.colorScheme.error else ForestPrimary,
-                    contentColor = if (isDestructive) MaterialTheme.colorScheme.onError else Color.White
+                    containerColor = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    contentColor = if (isDestructive) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
                 ),
                 modifier = Modifier.testTag("confirm_dialog_button")
             ) {

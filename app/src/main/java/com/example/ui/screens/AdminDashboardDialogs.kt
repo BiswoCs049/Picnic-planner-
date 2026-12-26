@@ -122,7 +122,7 @@ fun CreateAdminDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = ForestPrimary) },
+        icon = { Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Create Administrator") },
         text = {
             Column(
@@ -300,7 +300,7 @@ fun ConfigureAdminDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Edit, contentDescription = null, tint = ForestPrimary) },
+        icon = { Icon(Icons.Rounded.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Edit Admin @${target.username}") },
         text = {
             Column(
@@ -414,7 +414,7 @@ fun AdminDetailsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = ForestPrimary) },
+        icon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("${target.effectiveDisplayName}${if (isSelf) " (You)" else ""}")
@@ -578,7 +578,7 @@ fun ResetAdminPasswordDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.LockReset, contentDescription = null, tint = ForestPrimary) },
+        icon = { Icon(Icons.Rounded.LockReset, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Reset Password for @${target.username}") },
         text = {
             Column(
@@ -646,7 +646,7 @@ fun GenerateTempPasswordConfirmDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Key, contentDescription = null, tint = ForestPrimary) },
+        icon = { Icon(Icons.Rounded.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Generate Temporary Password?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -772,7 +772,7 @@ fun EditPermissionsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Security, contentDescription = null, tint = ForestPrimary) },
+        icon = { Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Permissions for @${target.username}") },
         text = {
             Column(
@@ -902,7 +902,7 @@ fun ChangePasswordDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.LockReset, contentDescription = null, tint = ForestPrimary) },
+        icon = { Icon(Icons.Rounded.LockReset, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Change My Password") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -975,7 +975,7 @@ fun AdminActivityLogDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.History, contentDescription = null, tint = ForestPrimary) },
+        icon = { Icon(Icons.Rounded.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Activity Log: @${target.username}") },
         text = {
             Column(
@@ -1041,7 +1041,7 @@ fun MigrationReportDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Security, contentDescription = null, tint = ForestPrimary) },
+        icon = { Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = { Text("Governance Migration Complete") },
         text = {
             Column(
@@ -1125,7 +1125,7 @@ fun ShareInviteDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Share, contentDescription = null, tint = ForestPrimary) },
+        icon = { Icon(Icons.Rounded.Share, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
         title = {
             Text(
                 if (targetAdmin != null) "Invite @${targetAdmin.username}" else "Invite & APK Download Links"

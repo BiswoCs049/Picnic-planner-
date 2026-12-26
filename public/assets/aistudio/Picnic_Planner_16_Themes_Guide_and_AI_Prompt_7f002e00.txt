@@ -1,0 +1,238 @@
+PICNIC PLANNER — 16 THEME DESIGN REFERENCE AND IMPLEMENTATION GUIDE
+Includes: theme descriptions, visual references, font directions, coding architecture and a complete AI coding prompt.
+
+PICTURES
+- all_16_themes_overview.jpg: one overview image showing all 16 theme concepts.
+- original_settings_screenshot.png: the original Settings screen supplied as a layout/reference image.
+- theme_pictures/: 16 individual theme preview pictures.
+
+IMPORTANT TYPOGRAPHY REQUIREMENT
+Changing a theme must change BOTH the colour palette AND typography throughout the entire application.
+Fonts must update on page titles, headings, body text, navigation, buttons, cards, tables, forms, dialogs, labels and notifications.
+Use licensed/local fonts or suitable fallbacks. Do not let missing font files break the app.
+
+THE 16 THEMES
+1. Forest
+   Type: Nature / Organic
+   Palette: Pine green, meadow emerald, sage and cream.
+   Speciality / appearance: Peaceful, fresh and natural; green surfaces, emerald buttons and subtle botanical details.
+   Font direction: DM Sans or Nunito Sans body; Merriweather-style heading.
+
+2. Rose
+   Type: Romantic / Elegant
+   Palette: Velvet blush, ruby rose, dusty pink and burgundy.
+   Speciality / appearance: Romantic and luxurious; blush surfaces, ruby accents and soft rose gradients.
+   Font direction: Playfair Display or Lora headings; Inter or DM Sans body.
+
+3. Lavender
+   Type: Soft / Minimal
+   Palette: Obsidian violet, lavender, lilac and mist.
+   Speciality / appearance: Calm and gentle; violet surfaces, lilac accents, generous spacing and simple rounded cards.
+   Font direction: Nunito Sans or Manrope.
+
+4. Tulip
+   Type: Warm / Sunset
+   Palette: Sunset coral, warm gold, orange and peach.
+   Speciality / appearance: Cheerful and energetic; warm surfaces, coral controls and golden highlights.
+   Font direction: Poppins.
+
+5. Vintage Love Letters
+   Type: Vintage / Nostalgic
+   Palette: Parchment, aged ivory, crimson ink and wax-seal red.
+   Speciality / appearance: Old-fashioned romance; paper-like cards, antique borders and restrained paper texture.
+   Font direction: Cormorant Garamond headings; Source Sans 3 body.
+
+6. Midnight Romance
+   Type: Dark / Romantic
+   Palette: Deep sapphire, midnight navy, velvet purple and starlight.
+   Speciality / appearance: Mysterious and premium; midnight backgrounds, sapphire panels, violet highlights and subtle celestial glow.
+   Font direction: Playfair Display headings; Manrope body.
+
+7. Korean Couple Aesthetic
+   Type: Korean / Pastel
+   Palette: Pastel peach, blossom pink, cream and cafe beige.
+   Speciality / appearance: Cute and soft; rounded pastel cards, peach surfaces and delicate decorative accents.
+   Font direction: Nunito Sans; Noto Sans KR or Pretendard where Korean text is used.
+
+8. Polaroid Memories
+   Type: Retro / Photography
+   Palette: Nostalgic teal, vintage beige, film brown and cream.
+   Speciality / appearance: Scrapbook-inspired; framed photo cards, warm paper surfaces and retro details.
+   Font direction: DM Sans body; Special Elite or Courier Prime for short photo captions only.
+
+9. Eternal Love
+   Type: Luxury / Minimal
+   Palette: Pure ivory, pearl white, frosted silver and champagne.
+   Speciality / appearance: Timeless and refined; ivory backgrounds, pearl cards, fine silver borders and champagne accents.
+   Font direction: Cormorant Garamond headings; Inter body.
+
+10. Pink Blossom Dreams
+   Type: Floral / Dreamy
+   Palette: Sakura pink, bubblegum pink, soft green and floral gold.
+   Speciality / appearance: Dreamy and floral; soft pink surfaces, blossom accents and gentle gradients.
+   Font direction: Lora headings; Nunito Sans body.
+
+11. Old Money Romance
+   Type: Classic / Premium
+   Palette: Racing green, champagne gold, ivory and warm brown.
+   Speciality / appearance: Understated luxury; racing-green panels, gold details and classic premium cards.
+   Font direction: Libre Baskerville headings; Source Sans 3 body.
+
+12. Moonlight & Memories
+   Type: Celestial / Dreamy
+   Palette: Luminous indigo, silver mist, midnight blue and moonlight white.
+   Speciality / appearance: Quiet and celestial; indigo backgrounds, silver accents and moonlight highlights.
+   Font direction: Cormorant Garamond headings; Manrope body.
+
+13. Parisian Love Story
+   Type: French / Romantic
+   Palette: Vintage wine, bistro beige, warm cream and antique gold.
+   Speciality / appearance: Parisian cafe mood; wine accents, cream surfaces and editorial layouts.
+   Font direction: Playfair Display headings; DM Sans body.
+
+14. Dark Academia Romance
+   Type: Dark / Intellectual
+   Palette: Mahogany, dark brown, tweed, leather and antique gold.
+   Speciality / appearance: Literary and atmospheric; mahogany surfaces, leather-brown cards and muted gold borders.
+   Font direction: Source Serif 4 headings; Source Sans 3 body.
+
+15. Coquette Pink Diary
+   Type: Coquette / Balletcore
+   Palette: Ballet pink, baby pink, ivory, lace white and ribbon red.
+   Speciality / appearance: Delicate and decorative; diary-inspired cards, baby-pink surfaces and ribbon-like accents.
+   Font direction: Cormorant Garamond headings; Nunito Sans body.
+
+16. Our Little Universe
+   Type: Galaxy / Cosmic
+   Palette: Celestial violet, galaxy purple, cosmic blue and starlight.
+   Speciality / appearance: Magical and imaginative; deep cosmic backgrounds, violet gradients and subtle star details.
+   Font direction: Space Grotesk headings; Inter body.
+
+THEME CONFIGURATION / DESIGN TOKENS
+Each theme should define at least:
+- id, name, description, category
+- primary, secondary, accent
+- background, surface, surfaceSecondary
+- textPrimary, textSecondary, border
+- buttonBackground, buttonText, cardBackground
+- navbarBackground, sidebarBackground, inputBackground
+- shadow, gradient, decorativeStyle
+- headingFont, bodyFont, uiFont
+- fontWeightHeading, fontWeightBody, fontWeightUI
+- headingLetterSpacing, bodyLineHeight and optional fontScale
+
+RECOMMENDED CSS VARIABLE APPROACH
+Use one centralized theme configuration and reusable theme manager. Do not create 16 separate copies of every component stylesheet.
+
+:root {
+  --font-heading: "Manrope", sans-serif;
+  --font-body: "Inter", sans-serif;
+  --font-ui: var(--font-body);
+  --background: #100b20;
+  --surface: #21143d;
+  --text-primary: #f8f0ff;
+  --text-secondary: #c8b6dd;
+  --primary: #7436d8;
+  --border: #49306e;
+}
+
+[data-theme="vintage-love-letters"] {
+  --font-heading: "Cormorant Garamond", Georgia, serif;
+  --font-body: "Source Sans 3", Arial, sans-serif;
+  --font-ui: "Source Sans 3", Arial, sans-serif;
+  /* Add this theme’s parchment, ivory and crimson colour tokens. */
+}
+
+body { font-family: var(--font-body); }
+h1, h2, h3, .page-title { font-family: var(--font-heading); }
+button, input, select, textarea, nav { font-family: var(--font-ui); }
+
+THEME SELECTOR REQUIREMENTS
+- Display all 16 themes in responsive cards.
+- Each card shows name, short description, category, colour swatches and a font preview.
+- Show a clear selected checkmark.
+- Support live preview and apply without a full page reload.
+- Include a reset/default theme action.
+- On narrow screens use a single column; use two columns on suitable wider screens.
+
+PREFERENCE STORAGE
+- Signed-in users: save theme preference through the existing backend/user-preference architecture.
+- Guests: use localStorage or the equivalent supported by the project.
+- Restore the selected theme after refresh.
+- Load the signed-in user's saved preference after login.
+- Validate saved theme IDs and fall back safely if an invalid ID is stored.
+
+APPLY TO THE WHOLE APP
+Home dashboard; picnic management; people; payments; expenses; Settings; admin dashboard and admin management; login/signup; profile; sidebar; bottom navigation; forms; inputs; dropdowns; tables; cards; dialogs; modals; alerts; badges; empty states.
+
+ACCESSIBILITY AND QUALITY
+- Maintain readable contrast and visible keyboard focus.
+- Use touch-friendly controls and responsive layouts for Android, tablet and desktop.
+- Respect reduced-motion preferences.
+- Keep decorative textures, stars, flowers and glow effects subtle, especially around tables and forms.
+- Provide fallback fonts and check language/symbol support.
+- Check font licensing and avoid loading many unnecessary font families.
+
+READY-TO-USE AI CODING PROMPT
+============================================================
+PROJECT TASK: IMPLEMENT 16 COMPLETE PREMIUM UI THEMES — INCLUDING THEME-SPECIFIC FONTS — IN MY EXISTING PICNIC PLANNER APPLICATION.
+
+First inspect the complete existing project. Identify its frontend and backend frameworks, styling system, authentication model, user model, Settings page and current theme implementation. Do not assume a framework before inspecting the code.
+
+Implement the 16 themes listed in this document as complete, distinct design systems. A theme must change BOTH colours and typography globally, not just the background. Use the included original Settings screenshot as the layout reference and the overview/individual theme pictures as visual design references.
+
+THEMES:
+1. Forest — nature/organic; pine green, emerald, sage, cream; DM Sans/Nunito Sans body and Merriweather-style heading.
+2. Rose — romantic/elegant; blush, ruby, dusty pink, burgundy; Playfair Display/Lora headings and Inter/DM Sans body.
+3. Lavender — soft/minimal; violet, lavender, lilac, mist; Nunito Sans/Manrope.
+4. Tulip — warm/sunset; coral, gold, orange, peach; Poppins.
+5. Vintage Love Letters — vintage/nostalgic; parchment, aged ivory, crimson; Cormorant Garamond headings and Source Sans 3 body.
+6. Midnight Romance — dark/romantic; sapphire, midnight navy, velvet purple; Playfair Display headings and Manrope body.
+7. Korean Couple Aesthetic — Korean/pastel; peach, blossom pink, cream, cafe beige; Nunito Sans, with Noto Sans KR/Pretendard where needed.
+8. Polaroid Memories — retro/photography; teal, beige, film brown, cream; DM Sans body and optional Special Elite/Courier Prime captions.
+9. Eternal Love — luxury/minimal; ivory, pearl, silver, champagne; Cormorant Garamond headings and Inter body.
+10. Pink Blossom Dreams — floral/dreamy; sakura pink, bubblegum pink, soft green, floral gold; Lora headings and Nunito Sans body.
+11. Old Money Romance — classic/premium; racing green, champagne gold, ivory, warm brown; Libre Baskerville headings and Source Sans 3 body.
+12. Moonlight & Memories — celestial/dreamy; indigo, silver mist, midnight blue, moonlight white; Cormorant Garamond headings and Manrope body.
+13. Parisian Love Story — French/romantic; vintage wine, bistro beige, cream, antique gold; Playfair Display headings and DM Sans body.
+14. Dark Academia Romance — dark/intellectual; mahogany, dark brown, leather, antique gold; Source Serif 4 headings and Source Sans 3 body.
+15. Coquette Pink Diary — coquette/balletcore; ballet pink, baby pink, ivory, lace white, ribbon red; Cormorant Garamond headings and Nunito Sans body.
+16. Our Little Universe — galaxy/cosmic; violet, galaxy purple, cosmic blue, starlight; Space Grotesk headings and Inter body.
+
+ARCHITECTURE:
+Create one centralized theme configuration and reusable theme manager. Use CSS custom properties/design tokens if compatible with the current framework. Each theme must define its colour tokens, headingFont, bodyFont, uiFont, font weights, heading letter spacing, body line height and optional font scale. Do not duplicate all components for each theme.
+
+TYPOGRAPHY IS CRITICAL:
+When a theme changes, update fonts on page titles, headings, body text, navigation, buttons, labels, cards, tables, forms, inputs, dialogs, notifications and empty states. Do not change headings only. Use licensed/local font files or robust fallback stacks. Check language and symbol coverage. Avoid downloading/loading unnecessary font families. Missing fonts must fall back safely without breaking layout.
+
+SETTINGS:
+Preserve the existing Settings page and its other controls. Show all 16 theme cards with name, description, category, colour swatches and a small font preview. Show the selected checkmark. Add live preview, apply and reset/default. Make the grid responsive.
+
+PERSISTENCE:
+Save the signed-in user's preference using the existing backend and user-preference architecture. Use localStorage for guests. Restore after refresh and login. Validate theme IDs and use a safe default for invalid values.
+
+GLOBAL COVERAGE:
+Apply colour and typography tokens to Home, Picnics, People, Payments, Expenses, Settings, admin pages, login/signup, profile, sidebar, bottom navigation, forms, tables, dialogs, modals, alerts, badges and empty states.
+
+NON-REGRESSION:
+Preserve all existing authentication, authorization, superuser/admin permissions, CRUD operations, data, API routes, database integrity and user workflows. Do not create a separate demo application or remove existing features.
+
+TEST:
+Verify every theme; verify both fonts and colours change across every page; verify persistence for guests and signed-in users; verify mobile/tablet/desktop; verify contrast and focus states; verify no hardcoded CSS overrides; verify missing-font fallbacks; run existing tests/build and fix errors.
+
+DELIVER:
+Working implementation in the existing project, centralized theme config/manager, reusable colour and typography tokens, updated Settings selector and preview, any required migrations, responsive styles, tests/manual test report, list of changed files and run instructions.
+
+Work incrementally: inspect first, implement, test, fix and report honestly. Do not claim a feature is complete unless it has been checked. The final result must have 16 genuinely distinct complete themes, and selecting a theme must change both the colour system and typography system throughout the app.
+
+FINAL ACCEPTANCE CHECKLIST
+- All 16 themes exist and are visually distinct.
+- Every theme defines heading, body and UI fonts/fallbacks.
+- Switching themes updates fonts and colours across every screen.
+- Theme cards show description, category, colour swatches and font preview.
+- Live preview, apply, selected indicator and reset work.
+- Theme preference persists for guests and signed-in users.
+- Mobile/tablet/desktop layouts work.
+- Contrast, focus and reduced-motion behaviour are acceptable.
+- Existing CRUD, authentication, admin and superuser permissions remain intact.
+- Tests/build pass and changed files are documented.

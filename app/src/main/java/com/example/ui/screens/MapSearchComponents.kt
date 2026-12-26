@@ -310,7 +310,7 @@ fun SmartPlaceSearchSection(
                             Icon(
                                 if (pred.isSaved) Icons.Rounded.Bookmark else Icons.Rounded.History,
                                 contentDescription = null,
-                                tint = if (pred.isSaved) HarvestAmber else ForestPrimary,
+                                tint = if (pred.isSaved) HarvestAmber else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                         },

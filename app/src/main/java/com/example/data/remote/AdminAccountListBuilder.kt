@@ -196,6 +196,8 @@ object AdminAccountListBuilder {
         val accountKey = (data["accountKey"] as? String).orEmpty().ifBlank { docId }
         val username = (data["username"] as? String).orEmpty().ifBlank { accountKey }
         val displayName = (data["displayName"] as? String).orEmpty().ifBlank { username }
+        val rawStatus = (data["status"] as? String).orEmpty()
+        val defaultActive = rawStatus.isBlank() || rawStatus.equals(AdminAccountStatus.ACTIVE.name, ignoreCase = true)
         return AdminAccount(
             id = docId,
             accountKey = accountKey,
@@ -206,8 +208,8 @@ object AdminAccountListBuilder {
             role = (data["role"] as? String).orEmpty().ifBlank { AdminRole.ADMIN.name },
             passwordHash = (data["passwordHash"] as? String).orEmpty(),
             passwordSalt = (data["passwordSalt"] as? String).orEmpty(),
-            active = parseBoolean(data["active"], true),
-            status = (data["status"] as? String).orEmpty(),
+            active = parseBoolean(data["active"], defaultActive),
+            status = rawStatus,
             permissions = parsePermissions(data["permissions"]),
             mustChangePassword = parseBoolean(data["mustChangePassword"], false),
             tempPasswordExpiresAt = parseTimestamp(data["tempPasswordExpiresAt"]),

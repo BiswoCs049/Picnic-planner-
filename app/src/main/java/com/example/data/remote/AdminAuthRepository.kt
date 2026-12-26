@@ -1034,7 +1034,7 @@ class AdminAuthRepository(
                     accountKey = resolvedAccountKey,
                     username = account.username,
                     displayName = account.displayName,
-                    email = googleEmail.ifBlank { account.email },
+                    email = googleEmail.ifBlank { account.email.trim().lowercase() },
                     role = enforcedRole,
                     permissions = effectivePermissions,
                     sessionVersion = account.sessionVersion,

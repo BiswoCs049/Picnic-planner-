@@ -328,7 +328,7 @@ private fun PicnicPlanCard(
                         onClick = onNavigate,
                         modifier = Modifier.testTag("navigate_plan_btn_${p.id}")
                     ) {
-                        Icon(Icons.Rounded.Navigation, contentDescription = "Navigate to destination", tint = ForestPrimary)
+                        Icon(Icons.Rounded.Navigation, contentDescription = "Navigate to destination", tint = MaterialTheme.colorScheme.primary)
                     }
                     IconButton(onClick = onEdit) {
                         Icon(Icons.Rounded.Edit, contentDescription = "Edit plan", tint = MaterialTheme.colorScheme.primary)

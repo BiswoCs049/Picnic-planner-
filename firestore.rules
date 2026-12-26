@@ -283,7 +283,7 @@ service cloud.firestore {
       allow list: if isMainSuperAdmin() ||
                      (isEmailVerified() &&
                       request.auth.token.email is string &&
-                      resource.data.email == request.auth.token.email.lower());
+                      resource.data.email.lower() == request.auth.token.email.lower());
       allow create: if isValidAccountKey(accountKey) &&
                        isValidAdminAccount(incoming()) &&
                        incoming().accountKey == accountKey &&

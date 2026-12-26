@@ -245,8 +245,8 @@ fun PicnicWorkspaceScaffold(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Surface(
-                    color = ForestDeep,
-                    shape = RoundedCornerShape(20.dp),
+                    color = themePalette.heroGradient.first(),
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -259,7 +259,7 @@ fun PicnicWorkspaceScaffold(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.Forest, contentDescription = null, tint = SageSoft)
+                            Icon(Icons.Rounded.Forest, contentDescription = null, tint = Color.White.copy(alpha = 0.9f))
                             Text(
                                 text = workspaceName,
                                 style = MaterialTheme.typography.titleMedium,
@@ -270,7 +270,7 @@ fun PicnicWorkspaceScaffold(
                         Text(
                             text = "${viewModel.currentAdmin.effectiveDisplayName} (@${viewModel.currentAdmin.effectiveUsername})",
                             style = MaterialTheme.typography.bodySmall,
-                            color = SageSoft
+                            color = Color.White.copy(alpha = 0.86f)
                         )
                         AdminRoleBadge(viewModel.currentAdmin.roleEnum)
                     }
@@ -434,7 +434,7 @@ fun PicnicWorkspaceScaffold(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            CircularProgressIndicator(color = ForestPrimary)
+                                            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                                             Text("Syncing picnic workspace...", style = MaterialTheme.typography.bodyMedium)
                                         }
                                     }

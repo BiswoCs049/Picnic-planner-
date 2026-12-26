@@ -4,15 +4,16 @@ Android app for managing picnic plans, participants, payments, expenses, receipt
 
 ## Direct APK Download
 
-- **Committed APK (instant access in this repo):** [Download PicnicPlanner.apk](./PicnicPlanner.apk) *(30.7 MB • Updated Dec 25, 2026 — tap **Download raw file** on GitHub)*
+- **Committed APK (instant access in this repo):** [Download PicnicPlanner.apk](./PicnicPlanner.apk) *(30.9 MB • Updated Dec 26, 2026 — tap **Download raw file** on GitHub)*
 - **Latest GitHub Release (direct Android download):** Once you push to `main` or `master`, open **Releases → Latest → `PicnicPlanner.apk`** (the workflow publishes `https://github.com/<owner>/<repo>/releases/latest/download/PicnicPlanner.apk` automatically).
 - **Web Download Portal:** Open `./download.html` after enabling **Settings → Pages → Source: GitHub Actions**.
 
 ## Latest Updates
 
+- **16 Distinct Themes & Bundled Google Fonts:** All 16 themes now apply unique color palettes, local font pairings, shapes, and theme-aware reduced-motion ambient effects with live preview, apply/cancel, and reset support.
+- **Admin Site Hardening & Test Verification:** Aligned case-insensitive email checks across `firestore.rules` and auth session handling, balanced dashboard status counters, fixed legacy `active` defaults, and verified 97/97 passing unit, white-box, black-box, regression, beta acceptance, and SDK 34 UI tests.
 - **Odisha-Only Smart Map & Low-Toll Route:** Scoped search, routing, map clamping, and quick destination chips exclusively to Odisha (Puri, Konark, Chilika, Bhubaneswar, Cuttack, Daringbadi, Similipal, Gopalpur, Hirakud, and more) with ghost-typing autocomplete, 300 ms debounced suggestions, typo tolerance, pre-typing predictions, natural language parsing, search along route, automatic rerouting, marker clustering, and bounded offline caching.
-- **Themes & Hardware Trusted Device Lock:** Choose from Forest, Rose, Lavender, and Tulip themes (with optional subtle petal rain) and enroll a hardware-backed trusted device so your device opens without password re-entry while unknown devices require Admin ID + password.
-- **Admin Governance & White-Box Test Suite:** Full 105-test unit/Robolectric/white-box and 13-test Firestore security rules coverage across security hashing, RBAC, legacy admin recovery, financial invariants, QR/export generation, and Odisha map boundaries.
+- **Hardware Trusted Device Lock:** Enroll a hardware-backed trusted device so your device opens without password re-entry while unknown devices require Admin ID + password.
 
 ## Payment Rules
 

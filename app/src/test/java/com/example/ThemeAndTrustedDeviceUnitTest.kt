@@ -63,13 +63,13 @@ class ThemeAndTrustedDeviceUnitTest {
                 androidx.compose.foundation.layout.Column(
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 ) {
-                    ThemePickerGrid(
-                        selectedTheme = AppTheme.FOREST,
-                        onSelectTheme = { pickedInGrid = it }
-                    )
                     CompactThemeChipRow(
                         selectedTheme = AppTheme.FOREST,
                         onSelectTheme = { pickedInChips = it }
+                    )
+                    ThemePickerGrid(
+                        selectedTheme = AppTheme.FOREST,
+                        onSelectTheme = { pickedInGrid = it }
                     )
                 }
             }
@@ -77,12 +77,12 @@ class ThemeAndTrustedDeviceUnitTest {
         composeRule.waitForIdle()
 
         AppTheme.entries.forEach { theme ->
-            composeRule.onNodeWithTag("theme_option_${theme.id}").performScrollTo().performClick()
-            assertEquals(theme, pickedInGrid)
-        }
-        AppTheme.entries.forEach { theme ->
             composeRule.onNodeWithTag("auth_theme_chip_${theme.id}").performScrollTo().performClick()
             assertEquals(theme, pickedInChips)
+        }
+        AppTheme.entries.forEach { theme ->
+            composeRule.onNodeWithTag("theme_option_${theme.id}").performScrollTo().performClick()
+            assertEquals(theme, pickedInGrid)
         }
     }
 

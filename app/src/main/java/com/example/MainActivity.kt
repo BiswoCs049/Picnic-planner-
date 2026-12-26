@@ -29,6 +29,7 @@ import com.example.ui.auth.AuthScreen
 import com.example.ui.auth.signOutFromFirebase
 import com.example.ui.theme.AppTheme
 import com.example.ui.theme.PicnicPlannerTheme
+import com.example.ui.theme.ThemePreferenceStore
 import com.example.ui.viewmodel.PicnicViewModel
 import com.example.util.InviteLinkHelper
 import com.example.util.PendingInvitePayload
@@ -37,11 +38,6 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
-private const val UI_PREFS_NAME = "picnic_ui_prefs"
-private const val KEY_DARK_THEME = "dark_theme_enabled"
-private const val KEY_APP_THEME = "selected_app_theme"
-private const val KEY_PETAL_RAIN = "petal_rain_enabled"
-
 class MainActivity : ComponentActivity() {
     private val pendingInviteState = mutableStateOf<PendingInvitePayload?>(null)
 
@@ -49,13 +45,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         pendingInviteState.value = InviteLinkHelper.parseDeepLinkIntent(intent)
-        val prefs = getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getSharedPreferences(ThemePreferenceStore.PREFS_NAME, Context.MODE_PRIVATE)
+        val themeStore = ThemePreferenceStore(prefs)
         setContent {
-            var isDarkTheme by remember { mutableStateOf(prefs.getBoolean(KEY_DARK_THEME, true)) }
-            var selectedTheme by remember {
-                mutableStateOf(AppTheme.fromId(prefs.getString(KEY_APP_THEME, AppTheme.LAVENDER.id)))
+            var activeUserId by remember { mutableStateOf(Firebase.auth.currentUser?.uid) }
+            var isDarkTheme by remember(activeUserId) {
+                mutableStateOf(themeStore.loadDarkMode(activeUserId, defaultDark = true))
             }
-            var isPetalRainEnabled by remember { mutableStateOf(prefs.getBoolean(KEY_PETAL_RAIN, true)) }
+            var selectedTheme by remember(activeUserId) {
+                mutableStateOf(themeStore.loadTheme(activeUserId))
+            }
+            var isPetalRainEnabled by remember(activeUserId) {
+                mutableStateOf(themeStore.loadPetalsEnabled(activeUserId, defaultEnabled = true))
+            }
             val pendingInvite by pendingInviteState
 
             PicnicPlannerTheme(darkTheme = isDarkTheme, appTheme = selectedTheme) {
@@ -63,17 +65,20 @@ class MainActivity : ComponentActivity() {
                     isDarkTheme = isDarkTheme,
                     onToggleDarkTheme = { enabled ->
                         isDarkTheme = enabled
-                        prefs.edit().putBoolean(KEY_DARK_THEME, enabled).apply()
+                        themeStore.saveDarkMode(enabled, activeUserId)
                     },
                     selectedTheme = selectedTheme,
                     onSelectTheme = { theme ->
                         selectedTheme = theme
-                        prefs.edit().putString(KEY_APP_THEME, theme.id).apply()
+                        themeStore.saveTheme(theme, activeUserId)
                     },
                     isPetalRainEnabled = isPetalRainEnabled,
                     onTogglePetalRain = { enabled ->
                         isPetalRainEnabled = enabled
-                        prefs.edit().putBoolean(KEY_PETAL_RAIN, enabled).apply()
+                        themeStore.savePetalsEnabled(enabled, activeUserId)
+                    },
+                    onActiveUserChanged = { uid ->
+                        activeUserId = uid
                     },
                     pendingInvite = pendingInvite,
                     onConsumeInvite = { pendingInviteState.value = null }
@@ -99,6 +104,7 @@ fun AppContent(
     onSelectTheme: (AppTheme) -> Unit = {},
     isPetalRainEnabled: Boolean = true,
     onTogglePetalRain: (Boolean) -> Unit = {},
+    onActiveUserChanged: (String?) -> Unit = {},
     pendingInvite: PendingInvitePayload? = null,
     onConsumeInvite: () -> Unit = {}
 ) {
@@ -113,6 +119,7 @@ fun AppContent(
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
+            onActiveUserChanged(auth.currentUser?.uid)
             if (auth.currentUser == null) {
                 unlockedAdmin = null
                 revokedReason = null

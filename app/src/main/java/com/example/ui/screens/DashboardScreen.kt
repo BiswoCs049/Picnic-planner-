@@ -91,10 +91,11 @@ fun DashboardScreen(
     ) {
         // Editorial Hero Card
         item {
+            val themePalette = com.example.ui.theme.LocalAppThemePalette.current
             Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = ForestDeep),
-                border = BorderStroke(1.dp, SageSoft.copy(alpha = 0.25f)),
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.cardColors(containerColor = themePalette.heroGradient.first()),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
                 elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
             ) {
                 Box {
@@ -104,19 +105,18 @@ fun DashboardScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(186.dp)
-                            .clip(RoundedCornerShape(24.dp)),
+                            .clip(MaterialTheme.shapes.extraLarge),
                         contentScale = ContentScale.Crop,
-                        alpha = 0.34f
+                        alpha = 0.30f
                     )
                     Box(
                         modifier = Modifier
                             .matchParentSize()
                             .background(
                                 Brush.horizontalGradient(
-                                    listOf(
-                                        ForestDeep.copy(alpha = 0.86f),
-                                        ForestPrimary.copy(alpha = 0.50f)
-                                    )
+                                    themePalette.heroGradient.mapIndexed { idx, color ->
+                                        color.copy(alpha = if (idx == 0) 0.88f else 0.62f)
+                                    }
                                 )
                             )
                     )
@@ -127,9 +127,9 @@ fun DashboardScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
-                            color = SageSoft.copy(alpha = 0.22f),
+                            color = Color.White.copy(alpha = 0.18f),
                             shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
                         ) {
                             Text(
                                 text = "${currentAdmin.roleEnum.label} • ${currentAdmin.effectiveUsername}",
@@ -153,8 +153,8 @@ fun DashboardScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = onNavigatePayments,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = ForestDeep),
+                                shape = MaterialTheme.shapes.small,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = themePalette.heroGradient.first()),
                                 modifier = Modifier.testTag("dash_record_payment_btn")
                             ) {
                                 Text("Record Payment", fontWeight = FontWeight.SemiBold)
@@ -260,7 +260,7 @@ fun DashboardScreen(
                         value = dash.totalPlans.toString(),
                         subtitle = "${dash.upcomingPlans.size} active/draft",
                         icon = Icons.Rounded.Event,
-                        accentColor = ForestPrimary,
+                        accentColor = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .weight(1f)
                             .clickable(onClick = onNavigatePlans)
